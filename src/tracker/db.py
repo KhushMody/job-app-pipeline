@@ -7,8 +7,8 @@ row per scraped job whose status progresses scraped -> tailored -> applied
 only ever inserts new rows and flips scraped -> tailored once a resume
 renders; every other status change and all notes come from the dashboard UI.
 
-Also creates a contacts table for the future cold-email list -- schema only
-for now, no dashboard UI until that list actually exists.
+Also holds a contacts table: one outreach lookup per job (src/outreach/), shown
+in the dashboard's Outreach column.
 """
 
 import os
@@ -78,6 +78,17 @@ def init_db(db_path: str = DB_PATH):
         if col_def.split()[0] not in cols:
             conn.execute(f"ALTER TABLE jobs ADD COLUMN {col_def}")
 
+    # Outreach: one contacts row per job lookup, and a search counter so web
+    # search charges are measured alongside tokens.
+    contact_cols = [row["name"] for row in conn.execute("PRAGMA table_info(contacts)")]
+    for col_def in ("job_slug TEXT", "result TEXT", "contact_type TEXT", "title TEXT",
+                    "source_url TEXT", "message TEXT", "error TEXT", "created_at TEXT"):
+        if col_def.split()[0] not in contact_cols:
+            conn.execute(f"ALTER TABLE contacts ADD COLUMN {col_def}")
+    usage_cols = [row["name"] for row in conn.execute("PRAGMA table_info(llm_usage)")]
+    if "web_searches" not in usage_cols:
+        conn.execute("ALTER TABLE llm_usage ADD COLUMN web_searches INTEGER NOT NULL DEFAULT 0")
+
     conn.commit()
     conn.close()
 
@@ -142,8 +153,39 @@ def mark_low_fit(slug: str, db_path: str = DB_PATH):
     conn.close()
 
 
+def get_job(slug: str, db_path: str = DB_PATH):
+    conn = get_conn(db_path)
+    row = conn.execute("SELECT * FROM jobs WHERE slug = ?", (slug,)).fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def save_contact(slug: str, company: str, out: dict, db_path: str = DB_PATH):
+    """One outreach row per job: a new lookup replaces the previous one.
+    `out` carries result, name, title, contact_type, linkedin, source_url,
+    message, error (see src/outreach/outreach.py)."""
+    conn = get_conn(db_path)
+    conn.execute("DELETE FROM contacts WHERE job_slug = ?", (slug,))
+    conn.execute(
+        "INSERT INTO contacts (name, company, linkedin, job_slug, result, contact_type, title, "
+        "source_url, message, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (out["name"], company, out["linkedin"], slug, out["result"], out["contact_type"], out["title"],
+         out["source_url"], out["message"], out["error"], datetime.now().isoformat(timespec="seconds")),
+    )
+    conn.commit()
+    conn.close()
+
+
+def list_contacts(db_path: str = DB_PATH) -> dict:
+    """Outreach rows keyed by job slug (rows not tied to a job are skipped)."""
+    conn = get_conn(db_path)
+    rows = conn.execute("SELECT * FROM contacts WHERE job_slug IS NOT NULL").fetchall()
+    conn.close()
+    return {r["job_slug"]: dict(r) for r in rows}
+
+
 def log_usage(slug, stage: str, model: str, input_tokens: int, output_tokens: int,
-              cache_read_tokens: int = 0, db_path: str = DB_PATH):
+              cache_read_tokens: int = 0, db_path: str = DB_PATH, web_searches: int = 0):
     """Append one model call's token counts to llm_usage. Swallows DB errors
     on purpose: cost logging must never break the pipeline (main.py can run
     before init_db has created the table)."""
@@ -151,9 +193,9 @@ def log_usage(slug, stage: str, model: str, input_tokens: int, output_tokens: in
     try:
         conn = get_conn(db_path)
         conn.execute(
-            "INSERT INTO llm_usage (slug, stage, model, input_tokens, output_tokens, cache_read_tokens, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (slug, stage, model, input_tokens, output_tokens, cache_read_tokens,
+            "INSERT INTO llm_usage (slug, stage, model, input_tokens, output_tokens, cache_read_tokens, "
+            "web_searches, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (slug, stage, model, input_tokens, output_tokens, cache_read_tokens, web_searches,
              datetime.now().isoformat(timespec="seconds")),
         )
         conn.commit()
@@ -170,8 +212,9 @@ def log_response_usage(slug, stage: str, model: str, response, db_path: str = DB
     if not slug:
         return
     u = response.usage
+    searches = getattr(getattr(u, "server_tool_use", None), "web_search_requests", 0) or 0
     log_usage(slug, stage, model, u.input_tokens, u.output_tokens,
-              getattr(u, "cache_read_input_tokens", 0) or 0, db_path)
+              getattr(u, "cache_read_input_tokens", 0) or 0, db_path, web_searches=searches)
 
 
 def update_job(job_id: int, status: str = None, notes: str = None, db_path: str = DB_PATH):

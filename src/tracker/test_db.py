@@ -112,3 +112,73 @@ def test_log_response_usage_skips_without_slug_and_reads_cache_field(tmp_path):
     rows = [dict(r) for r in conn.execute("SELECT * FROM llm_usage")]
     conn.close()
     assert len(rows) == 1 and rows[0]["cache_read_tokens"] == 0
+
+
+OUT = {
+    "result": "found", "name": "Jane Doe", "title": "Engineering Manager", "contact_type": "hiring_manager",
+    "linkedin": "https://www.linkedin.com/in/janedoe", "source_url": "https://www.linkedin.com/in/janedoe",
+    "message": "Hi Jane, hello", "error": "",
+}
+
+
+def test_init_db_adds_outreach_columns_and_runs_twice(tmp_path):
+    path = _fresh(tmp_path)
+    db.init_db(path)  # a second run must not fail
+    conn = db.get_conn(path)
+    contact_cols = {r["name"] for r in conn.execute("PRAGMA table_info(contacts)")}
+    usage_cols = {r["name"] for r in conn.execute("PRAGMA table_info(llm_usage)")}
+    conn.close()
+    assert {"job_slug", "result", "contact_type", "title", "source_url", "message", "error", "created_at"} <= contact_cols
+    assert "web_searches" in usage_cols
+
+
+def test_save_contact_replaces_the_previous_lookup(tmp_path):
+    path = _fresh(tmp_path)
+    db.save_contact("acme_swe_1", "Acme", OUT, path)
+    db.save_contact("acme_swe_1", "Acme", {**OUT, "result": "not_found", "name": "", "message": "Hi [Name], hello"}, path)
+    rows = db.list_contacts(path)
+    assert list(rows) == ["acme_swe_1"]
+    assert rows["acme_swe_1"]["result"] == "not_found"
+    conn = db.get_conn(path)
+    assert conn.execute("SELECT count(*) FROM contacts").fetchone()[0] == 1
+    conn.close()
+
+
+def test_list_contacts_ignores_rows_that_are_not_tied_to_a_job(tmp_path):
+    path = _fresh(tmp_path)
+    conn = db.get_conn(path)
+    conn.execute("INSERT INTO contacts (name) VALUES ('Old Row')")
+    conn.commit()
+    conn.close()
+    assert db.list_contacts(path) == {}
+
+
+def test_get_job(tmp_path):
+    path = _fresh(tmp_path)
+    assert db.get_job("acme_swe_1", path)["company"] == "Acme"
+    assert db.get_job("missing", path) is None
+
+
+def _usage_response(**server_tool_use):
+    from types import SimpleNamespace
+
+    usage = SimpleNamespace(input_tokens=10, output_tokens=5, cache_read_input_tokens=0)
+    if server_tool_use:
+        usage.server_tool_use = SimpleNamespace(**server_tool_use)
+    return SimpleNamespace(usage=usage)
+
+
+def test_log_response_usage_records_web_searches(tmp_path):
+    path = _fresh(tmp_path)
+    db.log_response_usage("acme_swe_1", "outreach", "m", _usage_response(web_search_requests=2), path)
+    conn = db.get_conn(path)
+    assert conn.execute("SELECT web_searches FROM llm_usage").fetchone()["web_searches"] == 2
+    conn.close()
+
+
+def test_log_response_usage_without_search_info_logs_zero(tmp_path):
+    path = _fresh(tmp_path)
+    db.log_response_usage("acme_swe_1", "fit_gate", "m", _usage_response(), path)
+    conn = db.get_conn(path)
+    assert conn.execute("SELECT web_searches FROM llm_usage").fetchone()["web_searches"] == 0
+    conn.close()
