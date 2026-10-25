@@ -319,11 +319,12 @@
   <td data-label="Outreach">
     {% set c = job.contact %}
     {% if c %}
+      {% if c.result == 'error' %}<span class="gate-badge gate-error">Lookup failed</span>{% endif %}
       {% if c.name %}
         <div><strong>{% if c.linkedin %}<a href="{{ c.linkedin }}" target="_blank">{{ c.name }}</a>{% else %}{{ c.name }}{% endif %}</strong></div>
         <span class="score-detail">{{ c.title }}{% if c.contact_type %} ({{ c.contact_type|replace('_', ' ') }}){% endif %}</span>
       {% else %}
-        <span class="gate-badge gate-error">{{ 'Lookup failed' if c.result == 'error' else 'No contact confirmed' }}</span>
+        {% if c.result != 'error' %}<span class="gate-badge gate-error">No contact confirmed</span>{% endif %}
         <a href="{{ c.search_url }}" target="_blank">LinkedIn search</a>
       {% endif %}
       {% if c.error %}<span class="score-detail">{{ c.error }}</span>{% endif %}

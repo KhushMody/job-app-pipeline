@@ -294,3 +294,44 @@ def test_real_sdk_message_shape(tmp_path):
     conn = db.get_conn(path)
     assert conn.execute("SELECT web_searches FROM llm_usage").fetchone()["web_searches"] == 2
     conn.close()
+
+
+def test_contact_given_as_a_string_is_scrubbed_from_the_body(tmp_path):
+    path = _db(tmp_path)
+    out, _ = _run(path, _response("Zed Quinto", body="Zed, your backend team caught my eye. Open to a chat?"))
+    assert out["result"] == "not_found" and "Zed" not in out["message"]
+
+
+def test_known_limit_unclaimed_name_in_body_is_not_detected(tmp_path):
+    # Documents a limit: with contact null there is no claimed name to scrub, so only the prompt discourages names in the body.
+    path = _db(tmp_path)
+    out, _ = _run(path, _response(None, body="I saw Zed Quinto leads the team. Open to a chat?"))
+    assert out["result"] == "not_found" and out["message"].startswith("Hi [Name], ")
+
+
+def test_rewrite_that_starts_with_a_greeting_is_an_error(tmp_path):
+    path = _db(tmp_path)
+    out, _ = _run(path, _response(_contact(), body="x" * 195), _text_response("Hi Zed, short now."))
+    assert out["result"] == "error" and "greeting" in out["error"]
+
+
+def test_name_only_in_the_source_result_is_rejected(tmp_path):
+    path = _db(tmp_path)
+    out, _ = _run(path, _response(_contact(source_url="https://b.example/team"), results=(
+        SimpleNamespace(type="web_search_result", url=PROFILE, title="Someone Else - Recruiter"),
+        SimpleNamespace(type="web_search_result", url="https://b.example/team", title="Jane Doe leads hiring"))))
+    assert out["result"] == "not_found" and out["linkedin"] == ""
+
+
+def test_default_client_does_not_retry(tmp_path, monkeypatch):
+    path = _db(tmp_path)
+    seen = {}
+
+    class Stub:
+        def __init__(self, **kw):
+            seen.update(kw)
+            self.messages = SimpleNamespace(create=lambda **k: (_ for _ in ()).throw(RuntimeError("boom")))
+
+    monkeypatch.setattr("src.outreach.outreach.Anthropic", Stub)
+    out = find_contact(JOB, "text", db_path=path, summary="s")
+    assert seen == {"max_retries": 0} and out["result"] == "error"

@@ -96,3 +96,9 @@ def test_contact_route_runs_the_lookup_and_returns_to_the_row():
 def test_contact_route_unknown_job_is_404():
     with patch("dashboard.get_job", return_value=None):
         assert dashboard.app.test_client().post("/jobs/missing/contact").status_code == 404
+
+
+def test_error_row_that_kept_a_contact_still_shows_lookup_failed():
+    row = _contact_row(result="error", message="", error="OutreachError: message is 230 characters, limit is 200")
+    html = _page([_job()], contacts={"acme_1": row})
+    assert "Lookup failed" in html and "Jane Doe" in html and "OutreachError: message is 230" in html
