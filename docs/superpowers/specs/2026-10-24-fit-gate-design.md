@@ -48,10 +48,10 @@ raw_jds/<slug>.txt -> fit_gate (Haiku, raw text)
 - `gate.py`: `score_job(raw_text) -> dict` with keys `score`, `hard_blocker`,
   `reason`. Raises on any failure; the caller records `gate_error`.
 - `candidate_summary()`: builds the summary from `data/profile.json` (skills)
-  and `data/bullet_bank.json` (bullet titles, tags, project stacks). About 1K
-  tokens (about 1.5K with the rubric), which may be below the model's
-  prompt-cache minimum; the cache may therefore not hit, and
-  `llm_usage.cache_read_tokens` will show. Contains no metrics and nothing that can reach a resume.
+  and `data/bullet_bank.json` (bullet titles, tags, project stacks). The prefix is
+  about 1K tokens (about 1.5K with the rubric); the documented minimum cacheable
+  prefix for Haiku 5.5 is 512 tokens, so it should cache; confirm via
+  `llm_usage.cache_read_tokens` after the first real run. Contains no metrics and nothing that can reach a resume.
 - `test_fit_gate.py`: unit tests with a faked API client.
 
 Model: `claude-haiku-5-5`, effort `low`, no assistant prefill. JSON is
@@ -59,9 +59,10 @@ extracted with the find-first-`{` / find-last-`}` approach already used in
 `src/jd_parser/parser.py` and `src/generation/generator.py`.
 
 Prompt layout: rubric and candidate summary in the system prompt with
-`cache_control`, so the roughly 1.5K-token prefix is identical across jobs. The
-posting goes in the user message. Whether caching actually hits is read from
-the usage log.
+`cache_control`, so the prefix is identical across jobs (about 1K tokens, about 1.5K with the
+rubric; the documented minimum cacheable prefix for Haiku 5.5 is 512 tokens, so
+it should cache; confirm via `llm_usage.cache_read_tokens` after the first real
+run). The posting goes in the user message.
 
 ### Scoring rules
 

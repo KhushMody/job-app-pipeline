@@ -32,6 +32,8 @@ def compare(rows: list) -> tuple:
 
 
 def sample(n: int = 20, seed: int = 0):
+    if os.path.exists(CSV_PATH):
+        sys.exit(f"{CSV_PATH} already exists (it may hold your labels); delete it to resample.")
     slugs = sorted(f[:-4] for f in os.listdir(RAW_JD_DIR) if f.endswith(".txt"))
     picked = random.Random(seed).sample(slugs, min(n, len(slugs)))
     with open(CSV_PATH, "w", newline="") as out:
@@ -46,17 +48,24 @@ def sample(n: int = 20, seed: int = 0):
 
 def run():
     rows = []
+    errors = 0
     with open(CSV_PATH) as f:
         for row in csv.DictReader(f):
             if row["label"] not in ("keep", "skip"):
                 continue
-            with open(os.path.join(RAW_JD_DIR, f"{row['slug']}.txt")) as jd:
-                result = score_job(jd.read())  # no slug: calibration calls are not usage-logged
+            try:
+                with open(os.path.join(RAW_JD_DIR, f"{row['slug']}.txt")) as jd:
+                    result = score_job(jd.read())  # no slug: calibration calls are not usage-logged
+            except Exception as e:
+                errors += 1
+                print(f"  ERROR  {row['title']}: {type(e).__name__}: {e}")
+                continue
             rows.append({**row, "score": result["score"], "reason": result["reason"]})
             print(f"{row['label']:>4}  score {result['score']}  {row['title']}")
 
     wrongly_skipped, wrongly_kept = compare(rows)
     print(f"\n{len(rows)} labelled. Wrongly skipped (target 0): {len(wrongly_skipped)}. Wrongly kept: {len(wrongly_kept)}.")
+    print(f"{errors} errored (left out of the comparison).")
     for r in wrongly_skipped:
         print(f"  WRONGLY SKIPPED  {r['title']}  score {r['score']}: {r['reason']}")
 

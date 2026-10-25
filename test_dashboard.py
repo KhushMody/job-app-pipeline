@@ -31,6 +31,11 @@ def test_gate_error_job_is_visibly_flagged():
     assert "Not scored: gate error" in html and "API timeout" in html
 
 
+def test_gate_error_reason_shows_inline_for_phones():
+    html = _page([_job(fit_result="gate_error", fit_reason="RuntimeError: API timeout")])
+    assert '<span class="score-detail">RuntimeError: API timeout</span>' in html
+
+
 def test_never_gated_job_has_no_gate_badge():
     html = _page([_job()])
     assert "Gate " not in html and "gate error" not in html

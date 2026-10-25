@@ -99,9 +99,10 @@ def score_job(raw_text: str, slug: str = None, client=None, db_path: str = DB_PA
     summary = summary or candidate_summary()
 
     # Rubric + candidate summary are identical across jobs, so they sit in the
-    # cached system prefix and only the posting varies. Whether the cache
-    # actually hits shows up in llm_usage.cache_read_tokens. The prefix is only
-    # about 1.5K tokens, which may be under Haiku's cache minimum, so it may not hit.
+    # cached system prefix and only the posting varies. The prefix is
+    # about 1K tokens (about 1.5K with the rubric); the documented minimum cacheable
+    # prefix for Haiku 5.5 is 512 tokens, so it should cache; confirm via
+    # `llm_usage.cache_read_tokens` after the first real run.
     response = client.messages.create(
         model=MODEL,
         max_tokens=2000,  # adaptive thinking tokens count against this, so leave room beyond the ~500-token JSON

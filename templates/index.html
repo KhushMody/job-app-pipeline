@@ -282,7 +282,7 @@
     {% elif job.fit_result == 'gate_error' %}
       <span class="gate-badge gate-error" title="{{ job.fit_reason }}">Not scored: gate error</span><br>
     {% endif %}
-    {% if job.status == 'low_fit' and job.fit_reason %}
+    {% if (job.status == 'low_fit' or job.fit_result == 'gate_error') and job.fit_reason %}
       <span class="score-detail">{{ job.fit_reason }}</span>
     {% endif %}
     {% if job.coverage and job.coverage.required_pct is not none %}

@@ -31,8 +31,12 @@ if __name__ == "__main__":
     gate_tally = {"passed": 0, "low_fit": 0, "gate_error": 0}
     for job in new_jobs:
         print(f"\n=== {job['company']} - {job['title']} ===")
-        with open(job["path"]) as f:
-            outcome = run_gate(job["slug"], f.read())
+        try:
+            with open(job["path"]) as f:
+                outcome = run_gate(job["slug"], f.read())
+        except Exception as e:
+            print(f"  [GATE ERROR, continuing: {type(e).__name__}: {e}]")
+            outcome = "gate_error"
         gate_tally[outcome] += 1
         if outcome == "low_fit":
             continue
