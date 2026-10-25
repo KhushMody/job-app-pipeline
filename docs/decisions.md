@@ -2,6 +2,25 @@
 
 One entry per decision, newest first: what, why, what we rejected.
 
+## 2026-10-25: Outreach is an on-demand button, never automatic or sent
+- **Decision:** A "Find contact" button per dashboard row runs one lookup and shows a message to copy. Nothing is sent and the daily run does not look anyone up.
+- **Why:** Each lookup costs real money (estimate about $0.03 to $0.05; `llm_usage` will measure it) and most scraped jobs will never be applied to. The user chooses which jobs are worth it.
+- **Rejected:** A lookup for every tailored job in `daily_run.py` (about 15 lookups a day for jobs that may never be applied to); a CLI only (no dashboard integration).
+- **Spec:** `docs/superpowers/specs/2026-10-25-outreach-design.md`
+
+## 2026-10-25: Haiku with basic web search, names verified in code
+- **Decision:** `claude-haiku-5-5` with the basic `web_search_20250305` tool, at most 3 searches. A contact counts only if its two-word name appears as whole words in the text of the search result whose URL is its profile or source URL, and both URLs are http(s) URLs from the results (the stored URLs are the results' own). A search where every result is an error is saved as `error`, not `not_found`.
+- **Why:** Cheapest option that can search; the basic tool avoids the code-execution caller that the newer versions default to. Haiku 5.5 web search support: `capabilities.server_tools.web_search.supported = true`, checked 2026-10-25 with the Models API. Public search often misses LinkedIn profiles, so `not_found` is an expected outcome and shows a LinkedIn search link instead.
+- **Rejected:** Sonnet with search (about 2 to 3 times the cost, estimate); no search at all (leaves the finding to the user).
+
+## 2026-10-25: Greeting is built in code, not by the model
+- **Decision:** The model writes only the message body. Code adds `Hi <first name>, ` for a verified contact and `Hi [Name], ` otherwise, and enforces 200 characters over the whole message with one rewrite call, never truncation. A body that starts with a greeting is an error, and a rewrite that is empty or cut off is an error.
+- **Why:** An unverified or invented name then cannot appear in the message, and the limit is checked on exactly what the user copies.
+
+## 2026-10-25: Remove `src/recruiter_finder/`
+- **Decision:** Deleted the package (commit 9ed787e). It held only a Playwright config file (`mcp_agent.config.yaml`) and no code.
+- **Why:** Driving a logged-in LinkedIn browser raises account and terms-of-service problems. `src/outreach/` replaces the plan with public web search.
+
 ## 2026-10-24: Fit gate before resume generation
 - **Decision:** Score each scraped posting with Haiku before parse and generate; skip scores below 3 (`FIT_MIN`).
 - **Why:** Generation costs about 50 times what a gate call costs (estimates; see `llm_usage` for measured numbers), and the pipeline previously tailored a resume for every posting that passed regex filters.

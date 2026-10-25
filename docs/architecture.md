@@ -20,6 +20,10 @@ flowchart LR
   daily --> db
   gate --> db
   dash[dashboard.py] --> db
+  dash --> outreach[outreach<br/>Haiku + web search<br/>on demand]
+  bank --> outreach
+  outreach --> api
+  outreach --> db
 ```
 
 ## Components
@@ -32,12 +36,14 @@ flowchart LR
 | Generator | `src/generation/` | Select and tailor bullets from the bullet bank, with a numbers-based fabrication check. |
 | Review gate | `src/generation/review.py` | Human or auto approval; nothing skips it. |
 | Renderer | `src/rendering/` | One-page docx from approved bullets. |
-| Tracker | `src/tracker/db.py` | SQLite: `jobs` (status, fit fields), `contacts`, `llm_usage` (tokens per model call). |
+| Tracker | `src/tracker/db.py` | SQLite: `jobs` (status, fit fields), `contacts` (one outreach row per job), `llm_usage` (tokens and `web_searches` per model call). |
 | Dashboard | `dashboard.py` | Flask UI: statuses, notes, resumes, gate badge, Low Fit tab. |
+| Outreach | `src/outreach/` | On demand from a dashboard button: one Haiku call with web search (at most 3) finds one recruiter or hiring-team contact and drafts a message of at most 200 characters for copying. A contact is kept only if its two-word name appears as whole words in the text of the search result at its profile or source URL, and both URLs are http(s) URLs from the results (the stored URLs are the results' own). Saved as one `contacts` row per job (`found`, `not_found` or `error`). A search where every result is an error, a body that starts with a greeting, or a rewrite that is empty or cut off is saved as `error`. Nothing is ever truncated or sent. |
 
 ## Where to look
 
 - Why the gate exists and how it scores: `docs/superpowers/specs/2026-10-24-fit-gate-design.md`
 - Decisions and rejected alternatives: `docs/decisions.md`
-- Measured cost: `SELECT stage, model, SUM(input_tokens), SUM(output_tokens), SUM(cache_read_tokens) FROM llm_usage GROUP BY stage, model;`
+- Measured cost: `SELECT stage, model, SUM(input_tokens), SUM(output_tokens), SUM(cache_read_tokens), SUM(web_searches) FROM llm_usage GROUP BY stage, model;`
 - Calibration: `python -m src.fit_gate.calibrate sample`, label the CSV, then `run`. `run` makes real, billed Haiku calls (about 20).
+- Outreach design: `docs/superpowers/specs/2026-10-25-outreach-design.md`. One real lookup from the terminal (real, billed call): `python -m src.outreach.outreach <slug>`.

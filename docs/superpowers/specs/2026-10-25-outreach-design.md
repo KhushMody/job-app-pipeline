@@ -1,7 +1,7 @@
 # Outreach: design
 
 Date: 2026-10-25
-Status: draft for review
+Status: approved
 
 ## Goal
 
@@ -186,14 +186,7 @@ contact data goes into docs, commits or logs.
 
 ## Open items
 
-- **Web search tool on Haiku 5.5 is unverified.** The claude-api skill
-  reference lists the newer `web_search_20260209` (dynamic filtering) for
-  Opus 5.5, Opus 5, Fable 5, Opus 4.8, 4.7, 4.6, Sonnet 5.5, Sonnet 5 and
-  Sonnet 4.6, and says the older `web_search_20250305` is also available.
-  Haiku 5.5 is not listed for either. The plan's first step confirms the
-  tool type and support in the live docs, and the first real lookup confirms
-  it in practice. If Haiku 5.5 cannot use web search, the fallback is Sonnet
-  5.5 (about $0.08 to $0.12 per lookup, estimated).
+- Web search on Haiku 5.5: Haiku 5.5 web search support: `capabilities.server_tools.web_search.supported = true`, checked 2026-10-25 with the Models API. The plan uses the basic `web_search_20250305` tool (the live docs list it alongside `web_search_20260209` and `web_search_20260318`; the newer two default to calling search from code execution). Source: `platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool` and the Models API, both read on 2026-10-25.
 - Hit rate is unknown. Public search may rarely surface LinkedIn profiles, in
   which case most lookups end as `not_found` with the search link.
 - The name-verification rule may be too strict or too loose; tune after the

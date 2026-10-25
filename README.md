@@ -59,6 +59,9 @@ All stages below are built and have run end-to-end against real postings.
 - [x] `daily_run.py` -- daily entry point: scrape all sources -> tailor each new
       posting -> update tracker; meant to run via cron
 - [x] `src/fit_gate/` -- cheap Haiku fit score before generation; `DAILY_CAP` is 15
+- [x] `src/outreach/` -- dashboard "Find contact" button: one Haiku call with web search finds a
+      recruiter or hiring-team contact and drafts a message of at most 200 characters to copy
+      (never sent; names are checked against the search results)
 - [ ] `src/autofill/` -- not started, deprioritized
 
 ## Decisions made (and why)
