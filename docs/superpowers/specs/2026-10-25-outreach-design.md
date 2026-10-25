@@ -18,9 +18,9 @@ drafts one message within LinkedIn's character limit. This design borrows
 those rules, not the code (it is Node.js plus agent-CLI markdown; ours is
 Python).
 
-Current state: `contacts` exists in `src/tracker/db.py` (name, company, email,
-linkedin, status, notes) and nothing uses it. `src/recruiter_finder/` holds an
-empty `__init__.py` and an unused Playwright config.
+State before this change: `contacts` existed in `src/tracker/db.py` (name,
+company, email, linkedin, status, notes) and nothing used it. The only content
+of `src/recruiter_finder/` was an unused Playwright config; it has been removed.
 
 ## Decisions (from brainstorming, 2026-10-25)
 
