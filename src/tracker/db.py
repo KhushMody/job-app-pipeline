@@ -147,8 +147,9 @@ def log_usage(slug, stage: str, model: str, input_tokens: int, output_tokens: in
     """Append one model call's token counts to llm_usage. Swallows DB errors
     on purpose: cost logging must never break the pipeline (main.py can run
     before init_db has created the table)."""
-    conn = get_conn(db_path)
+    conn = None
     try:
+        conn = get_conn(db_path)
         conn.execute(
             "INSERT INTO llm_usage (slug, stage, model, input_tokens, output_tokens, cache_read_tokens, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -159,7 +160,8 @@ def log_usage(slug, stage: str, model: str, input_tokens: int, output_tokens: in
     except sqlite3.Error as e:
         print(f"  [usage log skipped: {e}]")
     finally:
-        conn.close()
+        if conn:
+            conn.close()
 
 
 def log_response_usage(slug, stage: str, model: str, response, db_path: str = DB_PATH):

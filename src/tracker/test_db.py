@@ -1,15 +1,13 @@
 """Self-checks for the fit-gate additions to the tracker DB -- each test uses
 its own temp SQLite file, never data/tracker.db."""
 
-import sqlite3
-
 from src.tracker import db
 
 JOB = {"slug": "acme_swe_1", "company": "Acme", "title": "Software Engineer", "url": "https://example.com/1"}
 
 
-def _fresh(tmp_path) -> str:
-    path = str(tmp_path / "t.db")
+def _fresh(tmp_path, name: str = "t.db") -> str:
+    path = str(tmp_path / name)
     db.init_db(path)
     db.add_job(JOB, "2026-10-24T08:00:00", path)
     return path
@@ -22,14 +20,32 @@ def _row(path: str) -> dict:
     return row
 
 
-def test_init_db_twice_adds_fit_columns_once(tmp_path):
-    path = _fresh(tmp_path)
+def test_init_db_migrates_old_db_once(tmp_path):
+    import sqlite3
+
+    path = str(tmp_path / "old.db")
+    raw = sqlite3.connect(path)
+    raw.execute(
+        "CREATE TABLE jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT UNIQUE NOT NULL, "
+        "company TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, resume_path TEXT, "
+        "status TEXT NOT NULL DEFAULT 'scraped', notes TEXT NOT NULL DEFAULT '', scraped_at TEXT NOT NULL)"
+    )
+    raw.execute(
+        "INSERT INTO jobs (slug, company, title, url, scraped_at) VALUES (?, ?, ?, ?, ?)",
+        (JOB["slug"], JOB["company"], JOB["title"], JOB["url"], "2026-10-01T08:00:00"),
+    )
+    raw.commit()
+    raw.close()
+
+    db.init_db(path)
     db.init_db(path)  # second run must not raise "duplicate column"
     conn = db.get_conn(path)
     cols = [r["name"] for r in conn.execute("PRAGMA table_info(jobs)")]
     conn.close()
     for col in ("fit_result", "fit_score", "fit_reason"):
         assert cols.count(col) == 1
+    row = _row(path)
+    assert row["slug"] == JOB["slug"] and row["fit_result"] is None and row["fit_score"] is None and row["fit_reason"] is None
 
 
 def test_new_job_has_no_fit_data(tmp_path):
@@ -54,9 +70,7 @@ def test_mark_low_fit_moves_scraped_only(tmp_path):
     assert _row(path)["status"] == "low_fit"
 
     # A status the user already set by hand must survive.
-    path2 = str(tmp_path / "t2.db")
-    db.init_db(path2)
-    db.add_job(JOB, "2026-10-24T08:00:00", path2)
+    path2 = _fresh(tmp_path, "t2.db")
     conn = db.get_conn(path2)
     conn.execute("UPDATE jobs SET status = 'applied'")
     conn.commit()
@@ -81,6 +95,10 @@ def test_log_usage_writes_row(tmp_path):
 def test_log_usage_never_raises_when_table_missing(tmp_path):
     # Usage logging must never break the pipeline (e.g. main.py run before init_db).
     db.log_usage("x", "parse", "m", 1, 1, 0, str(tmp_path / "empty.db"))
+
+
+def test_log_usage_never_raises_when_dir_missing(tmp_path):
+    db.log_usage("x", "parse", "m", 1, 1, 0, str(tmp_path / "missing_dir" / "x.db"))
 
 
 def test_log_response_usage_skips_without_slug_and_reads_cache_field(tmp_path):
