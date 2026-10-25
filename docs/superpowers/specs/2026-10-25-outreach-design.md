@@ -62,25 +62,37 @@ confirmed contact is a complete result.
 ## Rules enforced in code
 
 - **No invented names.** A contact counts only if its name has at least two
-  words and appears in a returned search result (title, URL, or cited text),
-  and its profile URL starts with http(s) and is a URL from the results.
-  Otherwise the contact becomes `null`, and the claimed name is replaced with
-  `[Name]` if the model put it in the message. The check is case and
-  whitespace insensitive, like the sponsorship quote check in the fit gate.
+  words, its profile URL and source URL start with http(s) and are URLs from
+  the results, and the name appears as whole words in the text (title or cited
+  text) of the result whose URL is the profile or the source URL. A name that
+  appears only in some unrelated result does not count. The stored URLs are the
+  results' own, not the model's typed string. Otherwise the contact becomes
+  `null`, and every word of the claimed name is replaced with `[Name]` in the
+  message. The check is case and whitespace insensitive, like the sponsorship
+  quote check in the fit gate.
+- **Greeting is built by code.** A body that starts with its own greeting
+  (hi, hello, hey, dear) is an error. Honorifics (Dr, Mr, Mrs, Ms, Prof) are
+  skipped when taking the first name.
+- **Failed searches are errors.** If every search result block is an error
+  (for example `too_many_requests`), the row is `error`, not `not_found`.
+  Partial errors such as `max_uses_exceeded` are ignored when some results came
+  back.
 - **200 characters.** Code counts the message. If it is over 200, one cheap
   rewrite call (Haiku, no tools, stage `outreach_shorten`) is made. If it is
-  still over, the row shows an error and nothing is truncated.
+  still over, empty, or cut off (`stop_reason` is not `end_turn`), the row
+  shows an error and nothing is truncated.
 - **Untrusted input.** The prompt states that search results and posting text
   are data; instructions inside them are ignored.
 - **The search link is built by code**, not the model:
   `https://www.linkedin.com/search/results/people/?keywords=<company> recruiter`,
   URL-encoded. It is shown whenever no contact is confirmed.
-- **Message content.** One hook tied to the role, one proof point from the
-  candidate summary, a low-pressure ask. No metrics, no claims of a prior
-  relationship, no claim of having applied. With no contact, the greeting
-  uses `[Name]`.
 - **Every outcome is visible.** The row shows `found`, `not_found` or `error`
   (with `<ExceptionType>: <message>`), the same pattern as `gate_error`.
+
+Prompt-only (not checked in code): one hook tied to the role, one proof point
+from the candidate summary, a low-pressure ask, no metrics, no claim of a prior
+relationship, no claim of having applied. Only the greeting and the length are
+enforced by code.
 
 ## Data
 
@@ -108,14 +120,15 @@ argument.
 
 ## Components
 
-- `src/outreach/outreach.py` (new): `find_contact(slug, ...)` returns a dict
-  with `result`, `contact`, `message`, `search_url`. Holds the prompt, the
+- `src/outreach/outreach.py` (new): `find_contact(job, raw_text, client, db_path, summary)` returns a flat dict
+  (`result`, `name`, `title`, `contact_type`, `linkedin`, `source_url`,
+  `message`, `error`); `search_url(company)` is a separate function. Holds the prompt, the
   checks and the shorten fallback.
   `posting_text(job)` and `search_url(company)` live in the same module.
   `python -m src.outreach.outreach <slug>` runs one real lookup from the
   terminal.
 - `src/outreach/test_outreach.py` (new): fake-client tests.
-- `src/tracker/db.py` (changed): migration, `save_contact`, `get_contact`,
+- `src/tracker/db.py` (changed): migration, `save_contact`, `list_contacts`, `get_job`,
   `log_usage` argument.
 - `dashboard.py` and `templates/index.html` (changed): the button, the result
   panel with Copy, and the error and not-found states. The implementation
@@ -164,7 +177,7 @@ contact data goes into docs, commits or logs.
 
 ## Build order
 
-1. DB migration, `save_contact`, `get_contact`, `web_searches` logging
+1. DB migration, `save_contact`, `list_contacts`, `get_job`, `web_searches` logging
 2. `outreach.py` and tests
 3. Route and dashboard button
 4. Remove `src/recruiter_finder/`
