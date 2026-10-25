@@ -3,10 +3,12 @@ or API cost. Candidate summary is passed in so no personal data file is read."""
 
 import json
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
 from src.fit_gate.gate import GateError, candidate_summary, score_job
+from src.tracker import db
 
 POSTING = "Backend Engineer\nYou must hold an active TS/SCI clearance. We will not sponsor work visas."
 
@@ -72,6 +74,45 @@ def test_invented_blocker_quote_is_ignored():
     assert result["score"] == 4 and result["hard_blocker"] is None
 
 
+@pytest.mark.parametrize("bad", ["   ", "no", "e", "Backend Engineer"])
+def test_trivial_blocker_quote_is_ignored(bad):
+    result = _score(_reply(score=4, hard_blocker=bad))
+    assert result["score"] == 4 and result["hard_blocker"] is None
+
+
+def test_short_real_blocker_still_counts():
+    result = _score(_reply(score=4, hard_blocker="must be a US citizen"), posting="Applicants must be a US citizen.")
+    assert result["score"] == 1
+
+
+def test_blocker_at_minimum_length_counts():
+    quote = "citizen only"
+    assert len(quote) == 12
+    result = _score(_reply(score=4, hard_blocker=quote), posting="Must be citizen only.")
+    assert result["score"] == 1
+
+
+def test_thinking_only_reply_raises():
+    client = FakeClient("")
+    resp = SimpleNamespace(
+        content=[SimpleNamespace(type="thinking", thinking="")],
+        usage=SimpleNamespace(input_tokens=1, output_tokens=1, cache_read_input_tokens=0),
+        stop_reason="max_tokens",
+    )
+    client.messages = SimpleNamespace(create=lambda **kw: resp)
+    with pytest.raises(GateError, match="max_tokens"):
+        score_job(POSTING, client=client, summary="s")
+
+
+def test_null_reason_becomes_empty_string():
+    assert _score(_reply(reason=None))["reason"] == ""
+
+
+def test_blocker_is_recorded_in_reason():
+    result = _score(_reply(score=4, hard_blocker="We will not sponsor work visas."))
+    assert result["reason"].startswith("Blocker: ")
+
+
 def test_request_shape():
     client = FakeClient(_reply())
     score_job(POSTING, client=client, summary="SKILLS\n- Languages: Python")
@@ -98,11 +139,6 @@ def test_candidate_summary_uses_titles_and_tags_not_bullet_text(tmp_path):
     assert "Pipeline speedup | sql, perf" in text
     assert "Tracker | Python, Flask | web" in text
     assert "8hr" not in text  # no metrics: nothing that could end up on a resume
-
-
-from unittest.mock import patch
-
-from src.tracker import db
 
 
 def _job_db(tmp_path):
@@ -154,7 +190,7 @@ def test_run_gate_error_lets_job_through_and_records_it(tmp_path):
     with patch("src.fit_gate.gate.score_job", side_effect=RuntimeError("API timeout")):
         assert run_gate("s1", "text", path) == "gate_error"
     row = _row(path)
-    assert (row["status"], row["fit_result"], row["fit_score"], row["fit_reason"]) == ("scraped", "gate_error", None, "API timeout")
+    assert (row["status"], row["fit_result"], row["fit_score"], row["fit_reason"]) == ("scraped", "gate_error", None, "RuntimeError: API timeout")
 
 
 def test_run_gate_does_not_overwrite_manual_status(tmp_path):

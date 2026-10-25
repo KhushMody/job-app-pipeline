@@ -26,6 +26,10 @@ from src.tracker.db import DB_PATH, log_response_usage, mark_low_fit, set_fit
 load_dotenv()
 
 MODEL = "claude-haiku-5-5"
+# A blocker quote must mention one of these (clearance, citizenship, sponsorship,
+# work authorization) and be at least this long, else it is ignored.
+BLOCKER_WORDS = ("sponsor", "clearance", "citizen", "authoriz")
+MIN_BLOCKER_CHARS = 12  # not 20: "US citizens only" is a real short blocker
 FIT_MIN = 3  # scores below this are skipped; a wrongly skipped job costs more than one extra resume
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -63,8 +67,8 @@ class GateError(Exception):
 
 
 def candidate_summary(profile_path: str = PROFILE_PATH, bank_path: str = BANK_PATH) -> str:
-    """Compact candidate description (~2K tokens): skills, bullet titles and
-    tags, project stacks. in_progress_not_resume_ready is left out on purpose."""
+    """Compact candidate description (about 1K tokens): skills, bullet titles
+    and tags, project stacks. in_progress_not_resume_ready is left out on purpose."""
     with open(profile_path) as f:
         profile = json.load(f)
     with open(bank_path) as f:
@@ -96,7 +100,8 @@ def score_job(raw_text: str, slug: str = None, client=None, db_path: str = DB_PA
 
     # Rubric + candidate summary are identical across jobs, so they sit in the
     # cached system prefix and only the posting varies. Whether the cache
-    # actually hits shows up in llm_usage.cache_read_tokens.
+    # actually hits shows up in llm_usage.cache_read_tokens. The prefix is only
+    # about 1.5K tokens, which may be under Haiku's cache minimum, so it may not hit.
     response = client.messages.create(
         model=MODEL,
         max_tokens=2000,  # adaptive thinking tokens count against this, so leave room beyond the ~500-token JSON
@@ -113,21 +118,27 @@ def score_job(raw_text: str, slug: str = None, client=None, db_path: str = DB_PA
     try:
         parsed = json.loads(text[start:end + 1])
     except (json.JSONDecodeError, ValueError) as e:
-        raise GateError(f"unparseable reply: {text[:200]!r}") from e
+        raise GateError(f"unparseable reply (stop_reason={getattr(response, 'stop_reason', None)}): {text[:200]!r}") from e
 
     score = parsed.get("score")
     if isinstance(score, bool) or not isinstance(score, int) or not 1 <= score <= 5:
         raise GateError(f"invalid score {score!r}")
 
     # A blocker only counts if its quote really is in the posting; otherwise
-    # the model invented it and a good job must not be rejected over it.
+    # the model invented it and a good job must not be rejected over it. A
+    # minimum length and a keyword are required too: an empty or generic
+    # "quote" (e.g. "Backend Engineer") is a substring of nearly any posting.
     blocker = parsed.get("hard_blocker")
-    if blocker and _normalize(str(blocker)) in _normalize(raw_text):
+    quote = _normalize(blocker) if isinstance(blocker, str) else ""
+    if len(quote) >= MIN_BLOCKER_CHARS and any(w in quote for w in BLOCKER_WORDS) and quote in _normalize(raw_text):
         score = 1
     else:
         blocker = None
 
-    return {"score": score, "hard_blocker": blocker, "reason": str(parsed.get("reason", "")).strip()}
+    reason = str(parsed.get("reason") or "").strip()
+    if blocker:
+        reason = f"Blocker: {blocker}. {reason}"  # so a score of 1 never sits beside a glowing reason
+    return {"score": score, "hard_blocker": blocker, "reason": reason}
 
 
 def run_gate(slug: str, raw_text: str, db_path: str = DB_PATH) -> str:
@@ -137,8 +148,9 @@ def run_gate(slug: str, raw_text: str, db_path: str = DB_PATH) -> str:
     try:
         result = score_job(raw_text, slug=slug, db_path=db_path)
     except Exception as e:
-        set_fit(slug, "gate_error", None, str(e), db_path)
-        print(f"  [GATE ERROR, continuing: {e}]")
+        msg = f"{type(e).__name__}: {e}"
+        set_fit(slug, "gate_error", None, msg, db_path)
+        print(f"  [GATE ERROR, continuing: {msg}]")
         return "gate_error"
 
     set_fit(slug, "scored", result["score"], result["reason"], db_path)
