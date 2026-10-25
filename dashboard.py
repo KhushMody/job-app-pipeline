@@ -52,10 +52,12 @@ MAX_COVERAGE_ROWS = 20
 # out of the working view once you've actually applied, and gives
 # not-a-real-fit jobs (e.g. a scraped posting that turns out to require a
 # PhD) somewhere to go besides cluttering the active list or getting deleted.
+# low_fit holds jobs the fit gate skipped, kept visible so a wrong skip is reviewable.
 TABS = {
     "active": ["scraped", "tailored"],
     "applied": ["applied", "interviewing", "offer", "rejected"],
     "not_applicable": ["not_applicable"],
+    "low_fit": ["low_fit"],
 }
 DEFAULT_TAB = "active"
 

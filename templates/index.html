@@ -15,6 +15,7 @@
     --status-scraped: #a68a6d;
     --status-tailored: #c1652f;
     --status-not_applicable: #9a9082;
+    --status-low_fit: #a08fb5;
     --status-applied: #3d7ea6;
     --status-interviewing: #b8862f;
     --status-offer: #4d8b5f;
@@ -102,6 +103,7 @@
   select.status-scraped { color: var(--status-scraped); }
   select.status-tailored { color: var(--status-tailored); }
   select.status-not_applicable { color: var(--status-not_applicable); }
+  select.status-low_fit { color: var(--status-low_fit); }
   select.status-applied { color: var(--status-applied); }
   select.status-interviewing { color: var(--status-interviewing); }
   select.status-offer { color: var(--status-offer); }
@@ -162,6 +164,18 @@
   .score-mid { background: #f6e9cf; color: #9a6c1f; }
   .score-low { background: #f3dcdc; color: var(--status-rejected); }
   .score-none { background: #ece3d4; color: var(--ink-soft); font-weight: 400; }
+
+  .gate-badge {
+    display: inline-block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.1rem 0.45rem;
+    border-radius: 8px;
+    margin-bottom: 0.3rem;
+  }
+
+  .gate-scored { background: #ece3d4; color: var(--ink-soft); }
+  .gate-error { background: #f6e9cf; color: #9a6c1f; }
 
   .score-detail { display: block; font-size: 0.75rem; color: var(--ink-soft); margin-top: 0.2rem; }
 
@@ -263,6 +277,14 @@
   </td>
   <td data-label="Posting"><a href="{{ job.url }}" target="_blank">view listing</a></td>
   <td data-label="Fit">
+    {% if job.fit_result == 'scored' %}
+      <span class="gate-badge gate-scored" title="{{ job.fit_reason }}">Gate {{ job.fit_score }}/5</span><br>
+    {% elif job.fit_result == 'gate_error' %}
+      <span class="gate-badge gate-error" title="{{ job.fit_reason }}">Not scored: gate error</span><br>
+    {% endif %}
+    {% if job.status == 'low_fit' and job.fit_reason %}
+      <span class="score-detail">{{ job.fit_reason }}</span>
+    {% endif %}
     {% if job.coverage and job.coverage.required_pct is not none %}
       {% set pct = job.coverage.required_pct %}
       <a href="{{ url_for('coverage', slug=job.slug) }}">
