@@ -16,6 +16,7 @@ import re
 
 from anthropic import Anthropic
 from dotenv import load_dotenv
+from src.tracker.db import log_response_usage
 
 load_dotenv()
 
@@ -59,7 +60,7 @@ Guidance:
 """
 
 
-def parse_jd(raw_text: str, model: str = MODEL) -> dict:
+def parse_jd(raw_text: str, model: str = MODEL, slug: str = None) -> dict:
     """
     Call the Anthropic API to extract a raw JD into the structured schema
     defined in schema.py. Raises ValueError if the model's response isn't
@@ -75,6 +76,7 @@ def parse_jd(raw_text: str, model: str = MODEL) -> dict:
         messages=[{"role": "user", "content": raw_text}],
     )
 
+    log_response_usage(slug, "parse", model, response)
     text = "".join(block.text for block in response.content if block.type == "text")
 
     # Defensive cleanup in case the model wraps the JSON in code fences or adds
@@ -100,7 +102,7 @@ def parse_and_save(raw_text: str, output_slug: str, model: str = MODEL) -> str:
     Parse a JD and save it to data/parsed_jds/<output_slug>.json.
     Returns the path written to.
     """
-    parsed = parse_jd(raw_text, model=model)
+    parsed = parse_jd(raw_text, model=model, slug=output_slug)
 
     here = os.path.dirname(os.path.abspath(__file__))
     output_dir = os.path.join(here, "..", "..", "data", "parsed_jds")

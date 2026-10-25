@@ -25,6 +25,7 @@ import re
 
 from anthropic import Anthropic
 from dotenv import load_dotenv
+from src.tracker.db import log_response_usage
 
 load_dotenv()
 
@@ -223,7 +224,7 @@ def validate_no_fabrication(source_variants: list, generated_text: str) -> dict:
     return {"ok": not unsupported, "unsupported_numbers": unsupported}
 
 
-def generate_bullets(parsed_jd: dict, bank_path: str = BANK_PATH, model: str = MODEL) -> dict:
+def generate_bullets(parsed_jd: dict, bank_path: str = BANK_PATH, model: str = MODEL, slug: str = None) -> dict:
     """
     Select + tailor bullets for a parsed JD in one LLM call. Returns
     {"bullets": [{id, tier, source, tailored_text, validation}], "uncovered_requirements": [str]}.
@@ -255,6 +256,7 @@ def generate_bullets(parsed_jd: dict, bank_path: str = BANK_PATH, model: str = M
         messages=[{"role": "user", "content": user_content}],
     )
 
+    log_response_usage(slug, "generate", model, response)
     text = "".join(block.text for block in response.content if block.type == "text")
     # See jd_parser/parser.py -- slice the outermost {...} rather than
     # anchoring to fence markers, since a stray preamble sentence before the
@@ -303,7 +305,7 @@ def generate_and_save(parsed_jd: dict, output_slug: str, bank_path: str = BANK_P
     to data/generated_bullets/<output_slug>.json, ready for review.py to pick
     up. Returns the path written to.
     """
-    result = generate_bullets(parsed_jd, bank_path=bank_path, model=model)
+    result = generate_bullets(parsed_jd, bank_path=bank_path, model=model, slug=output_slug)
 
     os.makedirs(GENERATED_DIR, exist_ok=True)
     output_path = os.path.join(GENERATED_DIR, f"{output_slug}.json")
