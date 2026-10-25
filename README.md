@@ -14,6 +14,9 @@ SimplifyJobs listings feed         ─┼─► src/scraper/  -- find + dedup ne
 raw JD text (data/raw_jds/)
     │
     ▼
+src/fit_gate/        -- Haiku scores fit 1-5 on the raw posting; below 3 -> status low_fit, stop
+    │                   (a gate error lets the job through and is flagged, never silent)
+    ▼
 src/jd_parser/       -- extract JD into structured schema (skills, seniority, responsibilities)
     │
     ▼
@@ -55,6 +58,7 @@ All stages below are built and have run end-to-end against real postings.
       resume download, notes, and a per-job requirement-coverage page
 - [x] `daily_run.py` -- daily entry point: scrape all sources -> tailor each new
       posting -> update tracker; meant to run via cron
+- [x] `src/fit_gate/` -- cheap Haiku fit score before generation; `DAILY_CAP` is 15
 - [ ] `src/autofill/` -- not started, deprioritized
 
 ## Decisions made (and why)
@@ -121,3 +125,10 @@ All stages below are built and have run end-to-end against real postings.
   backfill bullets or reposition is conditional on how heavily a specific
   target JD weights those gaps -- not yet resolved for a concrete role.
 - **`src/autofill/`** -- still deprioritized, no work started.
+
+## More documentation
+
+- `docs/architecture.md` -- diagram and component table (update with every component change)
+- `docs/decisions.md` -- dated decisions and rejected alternatives
+- `docs/superpowers/specs/` and `docs/superpowers/plans/` -- design specs and implementation plans
+- First-time setup: copy `data/profile.example.json` to `data/profile.json` and `data/bullet_bank.example.json` to `data/bullet_bank.json`, then fill them in.

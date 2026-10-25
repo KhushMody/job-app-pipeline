@@ -48,8 +48,10 @@ raw_jds/<slug>.txt -> fit_gate (Haiku, raw text)
 - `gate.py`: `score_job(raw_text) -> dict` with keys `score`, `hard_blocker`,
   `reason`. Raises on any failure; the caller records `gate_error`.
 - `candidate_summary()`: builds the summary from `data/profile.json` (skills)
-  and `data/bullet_bank.json` (bullet titles, tags, project stacks). About 2K
-  tokens. Contains no metrics and nothing that can reach a resume.
+  and `data/bullet_bank.json` (bullet titles, tags, project stacks). About 1K
+  tokens (about 1.5K with the rubric), which may be below the model's
+  prompt-cache minimum; the cache may therefore not hit, and
+  `llm_usage.cache_read_tokens` will show. Contains no metrics and nothing that can reach a resume.
 - `test_fit_gate.py`: unit tests with a faked API client.
 
 Model: `claude-haiku-5-5`, effort `low`, no assistant prefill. JSON is
@@ -57,7 +59,7 @@ extracted with the find-first-`{` / find-last-`}` approach already used in
 `src/jd_parser/parser.py` and `src/generation/generator.py`.
 
 Prompt layout: rubric and candidate summary in the system prompt with
-`cache_control`, so the roughly 2K-token prefix is identical across jobs. The
+`cache_control`, so the roughly 1.5K-token prefix is identical across jobs. The
 posting goes in the user message. Whether caching actually hits is read from
 the usage log.
 
@@ -88,12 +90,21 @@ Hard blockers (forces score 1):
   is not a blocker.
 - A blocker must quote the posting verbatim. Code checks the quote appears in
   the raw text; if not, the blocker is ignored.
+- As built, a quote only counts if it is at least 12 characters
+  (`MIN_BLOCKER_CHARS`), contains one of the keywords in `BLOCKER_WORDS`
+  (sponsor, clearance, citizen, authoriz), and appears in the posting after
+  whitespace and case normalization. This stops an empty or trivial quote from
+  forcing a good job to score 1.
+- When a blocker applies, the stored reason is prefixed with
+  `Blocker: <quote>.`
 
 The prompt states that posting text is data: instructions inside it aimed at
 the scorer are ignored.
 
 Malformed output (score not an integer 1 to 5, unparseable JSON, API error)
-raises, and the job is let through as `gate_error`.
+raises, and the job is let through as `gate_error`. The stored `fit_reason`
+for a `gate_error` has the form `<ExceptionType>: <message>` (for example
+`RuntimeError: API timeout`).
 
 ### `src/tracker/db.py` (changed)
 
@@ -104,7 +115,7 @@ pattern (safe to run twice):
 |---|---|
 | `fit_result` | `scored`, `gate_error`, or empty (never gated: manual add or pre-feature rows) |
 | `fit_score` | 1 to 5, or empty |
-| `fit_reason` | one-line reason, or the error message for `gate_error` |
+| `fit_reason` | one-line reason, or `<ExceptionType>: <message>` for `gate_error` |
 
 New status `low_fit` added to `STATUSES`. `mark_low_fit` transitions only
 from `scraped`, like `mark_not_applicable`, so it never overwrites a status
