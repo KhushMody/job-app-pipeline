@@ -51,7 +51,7 @@ of `src/recruiter_finder/` was an unused Playwright config; it has been removed.
 4. The model returns JSON: `contact` (name, title, type, profile_url,
    source_url) or `null`, and `body` (no greeting). Code builds the greeting
    (`Hi <first name>, ` for a verified contact, `Hi [Name], ` otherwise), so an
-   unverified name cannot reach the message.
+   unverified name cannot appear in the greeting.
 5. Code checks the result (below), saves it, and the row shows the contact,
    the message and a Copy button.
 
@@ -64,11 +64,14 @@ confirmed contact is a complete result.
 - **No invented names.** A contact counts only if its name has at least two
   words, its profile URL and source URL start with http(s) and are URLs from
   the results, and the name appears as whole words in the text (title or cited
-  text) of the result whose URL is the profile or the source URL. A name that
+  text) of the result whose URL is the profile URL, so the link cannot point at
+  someone else. The source URL must still be an http(s) URL from the results. A name that
   appears only in some unrelated result does not count. The stored URLs are the
   results' own, not the model's typed string. Otherwise the contact becomes
-  `null`, and every word of the claimed name is replaced with `[Name]` in the
-  message. The check is case and whitespace insensitive, like the sponsorship
+  `null`, and every word of the claimed name (also when the model returned it
+  as a bare string) is replaced with `[Name]` in the message. A name the model
+  mentions on its own in the body cannot be detected; only the prompt
+  discourages it. The check is case and whitespace insensitive, like the sponsorship
   quote check in the fit gate.
 - **Greeting is built by code.** A body that starts with its own greeting
   (hi, hello, hey, dear) is an error. Honorifics (Dr, Mr, Mrs, Ms, Prof) are
@@ -92,7 +95,10 @@ confirmed contact is a complete result.
 Prompt-only (not checked in code): one hook tied to the role, one proof point
 from the candidate summary, a low-pressure ask, no metrics, no claim of a prior
 relationship, no claim of having applied. Only the greeting and the length are
-enforced by code.
+enforced by code. Other names in the body are only discouraged by the prompt
+("report only what the search shows", "do not mention any person's name in
+the body"). The client is created with `max_retries=0`, so one click bills at
+most one attempt.
 
 ## Data
 
@@ -111,7 +117,9 @@ migration pattern (safe to run twice):
 | `created_at` | ISO timestamp |
 
 The existing `linkedin` column holds the profile URL. `name` is `NOT NULL`, so
-`not_found` and `error` rows store an empty string.
+`not_found` rows store an empty string, and `error` rows can keep a contact
+that was verified before a later step failed. The dashboard shows "Lookup
+failed" for every `error` row, with the error text, whether or not a name is kept.
 
 `llm_usage` gets `web_searches INTEGER NOT NULL DEFAULT 0`, read from
 `response.usage.server_tool_use.web_search_requests`, so search charges are

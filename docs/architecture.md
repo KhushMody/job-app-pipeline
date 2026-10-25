@@ -38,7 +38,7 @@ flowchart LR
 | Renderer | `src/rendering/` | One-page docx from approved bullets. |
 | Tracker | `src/tracker/db.py` | SQLite: `jobs` (status, fit fields), `contacts` (one outreach row per job), `llm_usage` (tokens and `web_searches` per model call). |
 | Dashboard | `dashboard.py` | Flask UI: statuses, notes, resumes, gate badge, Low Fit tab. |
-| Outreach | `src/outreach/` | On demand from a dashboard button: one Haiku call with web search (at most 3) finds one recruiter or hiring-team contact and drafts a message of at most 200 characters for copying. A contact is kept only if its two-word name appears as whole words in the text of the search result at its profile or source URL, and both URLs are http(s) URLs from the results (the stored URLs are the results' own). Saved as one `contacts` row per job (`found`, `not_found` or `error`). A search where every result is an error, a body that starts with a greeting, or a rewrite that is empty or cut off is saved as `error`. Nothing is ever truncated or sent. |
+| Outreach | `src/outreach/` | On demand from a dashboard button: one Haiku call with web search (at most 3) finds one recruiter or hiring-team contact and drafts a message of at most 200 characters for copying. A contact is kept only if its two-word name appears as whole words in the text of the search result at its profile URL, and the profile and source URLs are http(s) URLs from the results (the stored URLs are the results' own). Saved as one `contacts` row per job (`found`, `not_found` or `error`). A search where every result is an error, a body that starts with a greeting, or a rewrite that is empty or cut off is saved as `error`. Nothing is ever truncated or sent. |
 
 ## Where to look
 
