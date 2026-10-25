@@ -179,6 +179,18 @@
 
   .score-detail { display: block; font-size: 0.75rem; color: var(--ink-soft); margin-top: 0.2rem; }
 
+  .outreach-msg {
+    width: 100%;
+    font-family: inherit;
+    font-size: 0.85rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 0.4rem 0.5rem;
+    background: var(--surface);
+    color: var(--ink);
+    margin-top: 0.3rem;
+  }
+
   .add-job-card {
     display: flex;
     gap: 0.6rem;
@@ -267,10 +279,10 @@
 <div class="card">
 <table>
 <tr>
-  <th>Company</th><th>Posting</th><th>Fit</th><th>Resume</th><th>Status / Notes</th><th>Scraped</th>
+  <th>Company</th><th>Posting</th><th>Fit</th><th>Resume</th><th>Outreach</th><th>Status / Notes</th><th>Scraped</th>
 </tr>
 {% for job in jobs %}
-<tr class="row-status" style="--row-color: var(--status-{{ job.status }}); --run-color: var(--run-{{ 'a' if job.run_parity == 0 else 'b' }});">
+<tr class="row-status" id="job-{{ job.id }}" style="--row-color: var(--status-{{ job.status }}); --run-color: var(--run-{{ 'a' if job.run_parity == 0 else 'b' }});">
   <td data-label="Company">
     <div class="company">{{ job.company }}</div>
     <div class="title">{{ job.title }}</div>
@@ -303,6 +315,29 @@
     {% else %}
       &mdash;
     {% endif %}
+  </td>
+  <td data-label="Outreach">
+    {% set c = job.contact %}
+    {% if c %}
+      {% if c.name %}
+        <div><strong>{% if c.linkedin %}<a href="{{ c.linkedin }}" target="_blank">{{ c.name }}</a>{% else %}{{ c.name }}{% endif %}</strong></div>
+        <span class="score-detail">{{ c.title }}{% if c.contact_type %} ({{ c.contact_type|replace('_', ' ') }}){% endif %}</span>
+      {% else %}
+        <span class="gate-badge gate-error">{{ 'Lookup failed' if c.result == 'error' else 'No contact confirmed' }}</span>
+        <a href="{{ c.search_url }}" target="_blank">LinkedIn search</a>
+      {% endif %}
+      {% if c.error %}<span class="score-detail">{{ c.error }}</span>{% endif %}
+      {% if c.message %}
+        <textarea class="outreach-msg" readonly rows="4">{{ c.message }}</textarea>
+        <button type="button" onclick="const t = this.previousElementSibling; t.select(); navigator.clipboard?.writeText(t.value); this.textContent = 'Copied'">Copy</button>
+        <span class="score-detail">{{ c.message|length }}/200</span>
+      {% endif %}
+    {% endif %}
+    <form method="post" action="{{ url_for('contact_lookup', slug=job.slug) }}"
+      onsubmit="const b = this.querySelector('button'); b.disabled = true; b.textContent = 'Searching...'">
+      <input type="hidden" name="tab" value="{{ current_tab }}">
+      <button type="submit">{{ 'Find again' if c else 'Find contact' }}</button>
+    </form>
   </td>
   <td data-label="Status / Notes">
     <form method="post" action="{{ url_for('update', job_id=job.id) }}">

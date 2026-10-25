@@ -33,7 +33,10 @@ from flask import Flask, abort, redirect, render_template, request, send_from_di
 
 from main import NotApplicableError, run_pipeline
 from src.scraper.url_client import fetch_job_page, slugify_url
-from src.tracker.db import STATUSES, add_job, init_db, list_jobs, mark_not_applicable, mark_tailored, update_job
+from src.outreach.outreach import find_contact, posting_text, search_url
+from src.tracker.db import (
+    STATUSES, add_job, get_job, init_db, list_contacts, list_jobs, mark_not_applicable, mark_tailored, update_job,
+)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RAW_JD_DIR = os.path.join(HERE, "data", "raw_jds")
@@ -147,6 +150,7 @@ def index():
         tab = DEFAULT_TAB
 
     all_jobs = list_jobs()
+    contacts = list_contacts()
     # list_jobs() orders by scraped_at DESC, so one daily_run (or one
     # paste-a-link add) is a contiguous block sharing the same scraped_at --
     # toggling a color each time it changes marks run boundaries with just 2
@@ -163,6 +167,8 @@ def index():
         rows = _coverage_rows(job["slug"])
         job["has_coverage"] = rows is not None
         job["coverage"] = _coverage_score(rows) if rows is not None else None
+        contact = contacts.get(job["slug"])
+        job["contact"] = {**contact, "search_url": search_url(job["company"])} if contact else None
 
     counts = {name: sum(1 for j in all_jobs if j["status"] in statuses) for name, statuses in TABS.items()}
     jobs = [j for j in all_jobs if j["status"] in TABS[tab]]
@@ -245,6 +251,18 @@ def coverage(slug):
         "coverage.html", slug=slug, rows=rows, omitted_count=omitted_count,
         uncovered_requirements=generated.get("uncovered_requirements", []),
     )
+
+
+@app.route("/jobs/<slug>/contact", methods=["POST"])
+def contact_lookup(slug):
+    """One synchronous outreach lookup (a few seconds, one Haiku call plus up
+    to 3 searches). find_contact saves its own outcome, errors included, so
+    this just returns to the row."""
+    job = get_job(slug)
+    if job is None:
+        abort(404)
+    find_contact(job, posting_text(job))
+    return redirect(url_for("index", tab=request.form.get("tab", DEFAULT_TAB), _anchor=f"job-{job['id']}"))
 
 
 @app.route("/jobs/<int:job_id>/update", methods=["POST"])
