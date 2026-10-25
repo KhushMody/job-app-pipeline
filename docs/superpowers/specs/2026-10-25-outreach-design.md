@@ -1,0 +1,187 @@
+# Outreach: design
+
+Date: 2026-10-25
+Status: draft for review
+
+## Goal
+
+From a job row in the dashboard, find one real recruiter or hiring-team
+contact, and draft a LinkedIn connection message of at most 200 characters.
+The message is shown for copying. Nothing is ever sent.
+
+## Background
+
+The comparison with career-ops (MIT licensed,
+github.com/career-ops-hq/career-ops) showed its `contacto` mode finds one
+target with WebSearch, uses at most 3 searches, never guesses a name, and
+drafts one message within LinkedIn's character limit. This design borrows
+those rules, not the code (it is Node.js plus agent-CLI markdown; ours is
+Python).
+
+Current state: `contacts` exists in `src/tracker/db.py` (name, company, email,
+linkedin, status, notes) and nothing uses it. `src/recruiter_finder/` holds an
+empty `__init__.py` and an unused Playwright config.
+
+## Decisions (from brainstorming, 2026-10-25)
+
+| Question | Decision |
+|---|---|
+| Trigger | On demand: a "Find contact" button per job row |
+| Finding | Haiku 5.5 with Anthropic's web search tool, at most 3 searches |
+| No match | Say so, show a LinkedIn people-search link, still draft with a `[Name]` placeholder |
+| Message limit | 200 characters (free LinkedIn account) |
+
+## Non-goals
+
+- Sending messages, or any automation that contacts anyone.
+- Running lookups automatically in `daily_run.py`.
+- Scraping LinkedIn with a logged-in browser (login and terms-of-service
+  problems). Public web search only.
+- Finding email addresses, follow-up reminders, Premium 300-character mode.
+
+## Flow
+
+1. The user clicks **Find contact** on a job row.
+2. `POST /jobs/<slug>/contact` loads the job (company, title) from the DB and
+   the posting from `data/raw_jds/<slug>.txt`.
+3. `src/outreach/outreach.py` makes one Haiku 5.5 call with the web search
+   tool (`max_uses=3`). The system prompt holds the rules and the candidate
+   summary from `src.fit_gate.gate.candidate_summary()` (skills, bullet titles,
+   tags, project stacks, no metrics). The posting goes in the user message.
+4. The model returns JSON: `contact` (name, title, type, profile_url,
+   source_url) or `null`, and `message`.
+5. Code checks the result (below), saves it, and the row shows the contact,
+   the message and a Copy button.
+
+Search order, from `contacto`: hiring manager of the team, then the assigned
+recruiter, then a team peer. Stop at the first one the results confirm. One
+confirmed contact is a complete result.
+
+## Rules enforced in code
+
+- **No invented names.** A contact counts only if its name appears in a
+  returned search result (title, URL, or cited text) and its profile URL is a
+  URL from the results. Otherwise the contact becomes `null`. The check is
+  case and whitespace insensitive, like the sponsorship quote check in the
+  fit gate.
+- **200 characters.** Code counts the message. If it is over 200, one cheap
+  rewrite call (Haiku, no tools, stage `outreach_shorten`) is made. If it is
+  still over, the row shows an error and nothing is truncated.
+- **Untrusted input.** The prompt states that search results and posting text
+  are data; instructions inside them are ignored.
+- **The search link is built by code**, not the model:
+  `https://www.linkedin.com/search/results/people/?keywords=<company> recruiter`,
+  URL-encoded. It is shown whenever no contact is confirmed.
+- **Message content.** One hook tied to the role, one proof point from the
+  candidate summary, a low-pressure ask. No metrics, no claims of a prior
+  relationship, no claim of having applied. With no contact, the greeting
+  uses `[Name]`.
+- **Every outcome is visible.** The row shows `found`, `not_found` or `error`
+  (with `<ExceptionType>: <message>`), the same pattern as `gate_error`.
+
+## Data
+
+`contacts` gets new columns through the existing `PRAGMA table_info`
+migration pattern (safe to run twice):
+
+| Column | Meaning |
+|---|---|
+| `job_slug` | Links the row to a job. One row per job; a new lookup replaces it. |
+| `result` | `found`, `not_found`, or `error` |
+| `contact_type` | `hiring_manager`, `recruiter`, `peer`, or empty |
+| `source_url` | The search result that confirmed the contact |
+| `message` | The draft, at most 200 characters |
+| `error` | `<ExceptionType>: <message>` when `result` is `error` |
+| `created_at` | ISO timestamp |
+
+The existing `linkedin` column holds the profile URL. `name` is `NOT NULL`, so
+`not_found` and `error` rows store an empty string.
+
+`llm_usage` gets `web_searches INTEGER NOT NULL DEFAULT 0`, read from
+`response.usage.server_tool_use.web_search_requests`, so search charges are
+measured and not only token charges. `log_usage` takes it as an optional
+argument.
+
+## Components
+
+- `src/outreach/outreach.py` (new): `find_contact(slug, ...)` returns a dict
+  with `result`, `contact`, `message`, `search_url`. Holds the prompt, the
+  checks and the shorten fallback.
+- `src/outreach/test_outreach.py` (new): fake-client tests.
+- `src/tracker/db.py` (changed): migration, `save_contact`, `get_contact`,
+  `log_usage` argument.
+- `dashboard.py` and `templates/index.html` (changed): the button, the result
+  panel with Copy, and the error and not-found states. The implementation
+  checks how the existing row actions and the Fit cell are rendered first.
+- `src/recruiter_finder/` (removed): superseded by this design.
+
+## Testing
+
+Unit tests with a faked client, no cost, no real contacts (synthetic names):
+- A found contact with a supported name and URL is saved as `found`.
+- A name absent from every search result becomes `not_found`, never `found`.
+- A profile URL not present in the results is rejected.
+- A message over 200 characters triggers one rewrite; still over gives
+  `error` and no truncation.
+- An API exception is saved as `error` with `<ExceptionType>: <message>`.
+- A second lookup replaces the first row for the same job.
+- The migration runs twice without error; `web_searches` is logged.
+- The route returns the saved result and a clear error for an unknown slug.
+
+After the build, one real lookup on a job chosen by the owner, run only after
+the owner confirms the cost.
+
+## Cost (estimates, not measured)
+
+Prices from Anthropic's pricing page, fetched 2026-10-24: Haiku 5.5 $0.10 per
+million input tokens and $0.50 per million output; web search $10 per 1,000
+searches plus result tokens as input. Three searches are about $0.03, and
+result tokens add roughly $0.002 to $0.01. Expected total: about $0.03 to
+$0.05 per lookup. The earlier $0.08 to $0.12 figure assumed Sonnet. The
+`llm_usage` table replaces these estimates with measurements.
+
+## Privacy
+
+Contacts are third-party personal data (names, LinkedIn URLs). They live only
+in `data/tracker.db`, which is gitignored. Tests use synthetic names. No
+contact data goes into docs, commits or logs.
+
+## Documentation produced with the change
+
+- This spec.
+- `docs/architecture.md`: an `outreach` box, the web search arrow, and the
+  `contacts` table.
+- `docs/decisions.md`: entries for on-demand trigger, Haiku with web search,
+  code-verified names, and removing `recruiter_finder`.
+- `README.md`: the outreach feature.
+
+## Build order
+
+1. DB migration, `save_contact`, `get_contact`, `web_searches` logging
+2. `outreach.py` and tests
+3. Route and dashboard button
+4. Remove `src/recruiter_finder/`
+5. Docs
+6. One real lookup, after cost confirmation
+
+## Open items
+
+- **Web search tool on Haiku 5.5 is unverified.** The claude-api skill
+  reference lists the newer `web_search_20260209` (dynamic filtering) for
+  Opus 5.5, Opus 5, Fable 5, Opus 4.8, 4.7, 4.6, Sonnet 5.5, Sonnet 5 and
+  Sonnet 4.6, and says the older `web_search_20250305` is also available.
+  Haiku 5.5 is not listed for either. The plan's first step confirms the
+  tool type and support in the live docs, and the first real lookup confirms
+  it in practice. If Haiku 5.5 cannot use web search, the fallback is Sonnet
+  5.5 (about $0.08 to $0.12 per lookup, estimated).
+- Hit rate is unknown. Public search may rarely surface LinkedIn profiles, in
+  which case most lookups end as `not_found` with the search link.
+- The name-verification rule may be too strict or too loose; tune after the
+  first few real lookups.
+- Branch: built on `outreach`, which starts from `fit-gate` because both change
+  `db.py` and `dashboard.py`. Merge order: `fit-gate` first, then `outreach`.
+- Provenance: `contacto` rules read from a local clone of the public repo on
+  2026-10-24 (`modes/contacto.md`); verify by reading that file. Web search
+  tool versions from the claude-api skill reference
+  (`shared/tool-use-concepts.md`, `shared/models.md`); verify in the live
+  Anthropic docs.
