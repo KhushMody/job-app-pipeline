@@ -18,7 +18,7 @@ from datetime import datetime
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(HERE, "..", "..", "data", "tracker.db")
 
-STATUSES = ["scraped", "tailored", "not_applicable", "applied", "interviewing", "offer", "rejected"]
+STATUSES = ["scraped", "tailored", "not_applicable", "low_fit", "applied", "interviewing", "offer", "rejected"]
 
 
 def get_conn(db_path: str = DB_PATH) -> sqlite3.Connection:
@@ -50,6 +50,16 @@ def init_db(db_path: str = DB_PATH):
             status TEXT NOT NULL DEFAULT 'not_contacted',
             notes TEXT NOT NULL DEFAULT ''
         );
+        CREATE TABLE IF NOT EXISTS llm_usage (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            slug TEXT,
+            stage TEXT NOT NULL,
+            model TEXT NOT NULL,
+            input_tokens INTEGER NOT NULL,
+            output_tokens INTEGER NOT NULL,
+            cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
     """)
 
     # Added after initial release -- migrate existing DBs rather than require
@@ -60,6 +70,13 @@ def init_db(db_path: str = DB_PATH):
     if "status_updated_at" not in cols:
         conn.execute("ALTER TABLE jobs ADD COLUMN status_updated_at TEXT")
         conn.execute("UPDATE jobs SET status_updated_at = scraped_at WHERE status_updated_at IS NULL")
+
+    # Fit-gate columns: fit_result is 'scored' or 'gate_error' (NULL = never
+    # gated: manual add or a row from before the gate existed), so a job the
+    # gate failed on and let through stays distinguishable from a scored one.
+    for col_def in ("fit_result TEXT", "fit_score INTEGER", "fit_reason TEXT"):
+        if col_def.split()[0] not in cols:
+            conn.execute(f"ALTER TABLE jobs ADD COLUMN {col_def}")
 
     conn.commit()
     conn.close()
@@ -102,6 +119,57 @@ def mark_not_applicable(slug: str, reason: str, db_path: str = DB_PATH):
     )
     conn.commit()
     conn.close()
+
+
+def set_fit(slug: str, fit_result: str, fit_score, fit_reason: str, db_path: str = DB_PATH):
+    """Record the gate outcome: ('scored', 1-5, reason) or ('gate_error',
+    None, error message). Doesn't touch status -- mark_low_fit does that."""
+    conn = get_conn(db_path)
+    conn.execute(
+        "UPDATE jobs SET fit_result = ?, fit_score = ?, fit_reason = ? WHERE slug = ?",
+        (fit_result, fit_score, fit_reason, slug),
+    )
+    conn.commit()
+    conn.close()
+
+
+def mark_low_fit(slug: str, db_path: str = DB_PATH):
+    """Like mark_not_applicable: only transitions from 'scraped' so it never
+    clobbers a status the user already changed by hand."""
+    conn = get_conn(db_path)
+    conn.execute("UPDATE jobs SET status = 'low_fit' WHERE slug = ? AND status = 'scraped'", (slug,))
+    conn.commit()
+    conn.close()
+
+
+def log_usage(slug, stage: str, model: str, input_tokens: int, output_tokens: int,
+              cache_read_tokens: int = 0, db_path: str = DB_PATH):
+    """Append one model call's token counts to llm_usage. Swallows DB errors
+    on purpose: cost logging must never break the pipeline (main.py can run
+    before init_db has created the table)."""
+    conn = get_conn(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO llm_usage (slug, stage, model, input_tokens, output_tokens, cache_read_tokens, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (slug, stage, model, input_tokens, output_tokens, cache_read_tokens,
+             datetime.now().isoformat(timespec="seconds")),
+        )
+        conn.commit()
+    except sqlite3.Error as e:
+        print(f"  [usage log skipped: {e}]")
+    finally:
+        conn.close()
+
+
+def log_response_usage(slug, stage: str, model: str, response, db_path: str = DB_PATH):
+    """log_usage from an Anthropic response object. No slug means a one-off
+    call (e.g. calibration) that shouldn't be logged."""
+    if not slug:
+        return
+    u = response.usage
+    log_usage(slug, stage, model, u.input_tokens, u.output_tokens,
+              getattr(u, "cache_read_input_tokens", 0) or 0, db_path)
 
 
 def update_job(job_id: int, status: str = None, notes: str = None, db_path: str = DB_PATH):
