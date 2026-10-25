@@ -8,7 +8,7 @@ Output: new job postings' JD text written to data/raw_jds/<slug>.txt, ready
 
 Pulls from each company's public ATS job-board API via ats_clients.py,
 filters to SWE/backend/AI-shaped titles that don't read as senior, and caps
-how many new jobs get written per run (default 10) -- each one turns into an
+how many new jobs get written per run (default 15) -- each one turns into an
 LLM call downstream, so an unbounded scrape would quietly burn tokens on a
 daily cron.
 """
@@ -28,7 +28,7 @@ COMPANIES_PATH = os.path.join(HERE, "..", "..", "data", "target_companies.json")
 SEEN_PATH = os.path.join(HERE, "..", "..", "data", "seen_jobs.json")
 RAW_JD_DIR = os.path.join(HERE, "..", "..", "data", "raw_jds")
 
-DAILY_CAP = 10
+DAILY_CAP = 15
 
 # Simplify is one feed standing in for ~20k companies vs. ~10 named ones in
 # target_companies.json -- capping it as a share of daily_cap (not a fixed

@@ -119,8 +119,7 @@ measured.
 
 - Per job: call the gate, store the result, skip `run_pipeline` on `low_fit`.
 - A let-through job prints `[GATE ERROR, continuing: <message>]`.
-- End-of-run summary line, for example: `Gate: 7 scored (5 passed,
-  2 low_fit), 1 gate error, 2 not gated`.
+- End-of-run summary line, for example: `Gate: 7 scored (5 passed, 2 low_fit), 1 gate error`. Every job in a daily run is gated, so a "not gated" count would always be zero and is omitted.
 
 ### `src/scraper/scrape.py` (changed)
 
