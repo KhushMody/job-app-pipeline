@@ -49,7 +49,9 @@ empty `__init__.py` and an unused Playwright config.
    summary from `src.fit_gate.gate.candidate_summary()` (skills, bullet titles,
    tags, project stacks, no metrics). The posting goes in the user message.
 4. The model returns JSON: `contact` (name, title, type, profile_url,
-   source_url) or `null`, and `message`.
+   source_url) or `null`, and `body` (no greeting). Code builds the greeting
+   (`Hi <first name>, ` for a verified contact, `Hi [Name], ` otherwise), so an
+   unverified name cannot reach the message.
 5. Code checks the result (below), saves it, and the row shows the contact,
    the message and a Copy button.
 
@@ -59,11 +61,12 @@ confirmed contact is a complete result.
 
 ## Rules enforced in code
 
-- **No invented names.** A contact counts only if its name appears in a
-  returned search result (title, URL, or cited text) and its profile URL is a
-  URL from the results. Otherwise the contact becomes `null`. The check is
-  case and whitespace insensitive, like the sponsorship quote check in the
-  fit gate.
+- **No invented names.** A contact counts only if its name has at least two
+  words and appears in a returned search result (title, URL, or cited text),
+  and its profile URL starts with http(s) and is a URL from the results.
+  Otherwise the contact becomes `null`, and the claimed name is replaced with
+  `[Name]` if the model put it in the message. The check is case and
+  whitespace insensitive, like the sponsorship quote check in the fit gate.
 - **200 characters.** Code counts the message. If it is over 200, one cheap
   rewrite call (Haiku, no tools, stage `outreach_shorten`) is made. If it is
   still over, the row shows an error and nothing is truncated.
@@ -88,6 +91,7 @@ migration pattern (safe to run twice):
 |---|---|
 | `job_slug` | Links the row to a job. One row per job; a new lookup replaces it. |
 | `result` | `found`, `not_found`, or `error` |
+| `title` | The contact's job title as shown in the search result |
 | `contact_type` | `hiring_manager`, `recruiter`, `peer`, or empty |
 | `source_url` | The search result that confirmed the contact |
 | `message` | The draft, at most 200 characters |
@@ -107,6 +111,9 @@ argument.
 - `src/outreach/outreach.py` (new): `find_contact(slug, ...)` returns a dict
   with `result`, `contact`, `message`, `search_url`. Holds the prompt, the
   checks and the shorten fallback.
+  `posting_text(job)` and `search_url(company)` live in the same module.
+  `python -m src.outreach.outreach <slug>` runs one real lookup from the
+  terminal.
 - `src/outreach/test_outreach.py` (new): fake-client tests.
 - `src/tracker/db.py` (changed): migration, `save_contact`, `get_contact`,
   `log_usage` argument.
