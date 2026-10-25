@@ -31,6 +31,7 @@ MODEL = "claude-haiku-5-5"
 MAX_CHARS = 200  # free LinkedIn connection-note limit
 MAX_SEARCHES = 3
 CONTACT_TYPES = ("hiring_manager", "recruiter", "peer")
+HONORIFICS = ("dr", "mr", "mrs", "ms", "prof")
 # Basic search on purpose: the dynamic-filtering versions default to calling
 # search from code execution, which a Haiku-class model may not support.
 SEARCH_TOOL = {"type": "web_search_20250305", "name": "web_search", "max_uses": MAX_SEARCHES}
@@ -78,25 +79,47 @@ def posting_text(job: dict) -> str:
         return f"{job['title']} at {job['company']}"
 
 
-def _evidence(response):
-    """What the search really returned: result titles/URLs and citation text
-    (normalized), plus the set of URLs seen. A name or link the model made up
-    is not in here."""
-    parts, urls = [], set()
+def _evidence(response) -> dict:
+    """What the search really returned, keyed by URL: {key: {"url": the result's
+    own URL, "text": normalized titles and cited text for that URL}}. The
+    model's own text is not evidence, so a name or link it made up is not in
+    here, and a name only counts against the result it came from."""
+    ev = {}
+
+    def add(url, *texts):
+        entry = ev.setdefault(_url_key(url), {"url": url.strip(), "text": ""})
+        entry["text"] += " " + _normalize(" ".join(texts))
+
     for block in response.content:
         if block.type == "web_search_tool_result" and isinstance(block.content, list):
             for r in block.content:
-                parts += [r.title, r.url]
-                urls.add(_url_key(r.url))
+                add(r.url, r.title or "")
         elif block.type == "text":
             for c in getattr(block, "citations", None) or []:
-                parts += [getattr(c, "title", "") or "", getattr(c, "cited_text", "") or ""]
-                urls.add(_url_key(getattr(c, "url", "") or ""))
-    return _normalize(" ".join(parts)), urls
+                if getattr(c, "url", None):
+                    add(c.url, getattr(c, "title", "") or "", getattr(c, "cited_text", "") or "")
+    return ev
+
+
+def _search_failure(response):
+    """Error codes when every search came back as an error (nothing usable),
+    else None. Partial errors such as max_uses_exceeded are ignored."""
+    codes, ok = [], 0
+    for block in response.content:
+        if block.type == "web_search_tool_result":
+            if isinstance(block.content, list):
+                ok += 1
+            else:
+                codes.append(getattr(block.content, "error_code", "unknown"))
+    return codes if codes and not ok else None
 
 
 def _parse(response) -> dict:
-    text = "".join(b.text for b in response.content if b.type == "text")
+    # Only the text after the last search result: braces in the model's
+    # pre-search commentary must not break the slice.
+    blocks = list(response.content)
+    last = max((i for i, b in enumerate(blocks) if b.type == "web_search_tool_result"), default=-1)
+    text = "".join(b.text for b in blocks[last + 1:] if b.type == "text")
     # Same outermost-{...} slice as the fit gate: stray preamble defeats fence stripping.
     start, end = text.find("{"), text.rfind("}")
     try:
@@ -105,22 +128,32 @@ def _parse(response) -> dict:
         raise OutreachError(f"unparseable reply: {text[:200]!r}") from e
 
 
-def _verified_contact(contact, haystack: str, urls: set):
-    """The contact as stored, or None. Needs a two-word name that appears in
-    the search evidence and http(s) profile/source URLs that appeared in the
-    results (the profile URL becomes a link in the dashboard)."""
+def _verified_contact(contact, evidence: dict):
+    """The contact as stored, or None. Needs a two-word name, http(s) profile
+    and source URLs that are URLs from the results, and the name as whole words
+    in the text of the profile or source result. The stored URLs are the
+    results' own (the profile URL becomes a link in the dashboard)."""
     if not isinstance(contact, dict):
         return None
     name = str(contact.get("name") or "").strip()
     profile = str(contact.get("profile_url") or "").strip()
     source = str(contact.get("source_url") or "").strip() or profile
-    if len(name.split()) < 2 or not profile.startswith(("http://", "https://")):
+    if len(name.split()) < 2 or not all(u.startswith(("http://", "https://")) for u in (profile, source)):
         return None
-    if _normalize(name) not in haystack or _url_key(profile) not in urls or _url_key(source) not in urls:
+    p, s = evidence.get(_url_key(profile)), evidence.get(_url_key(source))
+    if not p or not s:
+        return None
+    pattern = rf"\b{re.escape(_normalize(name))}\b"
+    if not (re.search(pattern, p["text"]) or re.search(pattern, s["text"])):
         return None
     ctype = contact.get("type")
     return {"name": name, "title": str(contact.get("title") or "").strip(),
-            "contact_type": ctype if ctype in CONTACT_TYPES else "", "linkedin": profile, "source_url": source}
+            "contact_type": ctype if ctype in CONTACT_TYPES else "", "linkedin": p["url"], "source_url": s["url"]}
+
+
+def _first_name(name: str) -> str:
+    words = [w for w in name.split() if w.lower().rstrip(".") not in HONORIFICS]
+    return (words or name.split())[0]
 
 
 def _fit(greeting: str, body: str, client, slug: str, db_path: str) -> str:
@@ -132,13 +165,15 @@ def _fit(greeting: str, body: str, client, slug: str, db_path: str) -> str:
     if len(body) > limit:
         response = client.messages.create(
             model=MODEL,
-            max_tokens=500,
+            max_tokens=1000,
             output_config={"effort": "low"},
             system=f"Rewrite the message shorter. Keep its meaning and tone. Output ONLY the rewritten text, plain, at most {limit - 15} characters.",
             messages=[{"role": "user", "content": body}],
         )
         log_response_usage(slug, "outreach_shorten", MODEL, response, db_path)
         body = "".join(b.text for b in response.content if b.type == "text").strip()
+        if getattr(response, "stop_reason", None) != "end_turn" or not body:
+            raise OutreachError(f"shortened message unusable (stop_reason={getattr(response, 'stop_reason', None)})")
     message = greeting + body
     if len(message) > MAX_CHARS:
         raise OutreachError(f"message is {len(message)} characters, limit is {MAX_CHARS}")
@@ -166,16 +201,22 @@ def find_contact(job: dict, raw_text: str, client=None, db_path: str = DB_PATH, 
         if getattr(response, "stop_reason", None) == "pause_turn":
             raise OutreachError("search paused before an answer (pause_turn)")
 
+        failed = _search_failure(response)
+        if failed:
+            raise OutreachError(f"web search failed: {', '.join(failed)}")
         parsed = _parse(response)
         claimed = parsed.get("contact")
-        contact = _verified_contact(claimed, *_evidence(response))
+        contact = _verified_contact(claimed, _evidence(response))
         body = str(parsed.get("body") or "").strip()
+        if re.match(r"\s*(hi|hello|hey|dear)\b", body, re.IGNORECASE):
+            raise OutreachError("body starts with a greeting; the code adds the greeting")
         if contact:
             out.update(contact)
-            greeting = f"Hi {contact['name'].split()[0]}, "
+            greeting = f"Hi {_first_name(contact['name'])}, "
         else:
             if isinstance(claimed, dict) and claimed.get("name"):  # an unverified name must not reach the message
-                body = re.sub(re.escape(str(claimed["name"])), "[Name]", body, flags=re.IGNORECASE)
+                for word in re.findall(r"\w{2,}", str(claimed["name"])):
+                    body = re.sub(rf"\b{re.escape(word)}\b", "[Name]", body, flags=re.IGNORECASE)
             greeting = "Hi [Name], "
         out["message"] = _fit(greeting, body, client, job["slug"], db_path)
         out["result"] = "found" if contact else "not_found"
