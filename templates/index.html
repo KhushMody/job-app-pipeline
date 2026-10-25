@@ -1,0 +1,304 @@
+<!doctype html>
+<html>
+<head>
+<title>Job Application Tracker</title>
+<style>
+  :root {
+    --bg: #f7ede1;
+    --surface: #fffaf3;
+    --ink: #4a3323;
+    --ink-soft: #8a715c;
+    --line: #e6d5bf;
+    --accent: #c1652f;
+    --accent-dark: #9c4a1e;
+
+    --status-scraped: #a68a6d;
+    --status-tailored: #c1652f;
+    --status-not_applicable: #9a9082;
+    --status-applied: #3d7ea6;
+    --status-interviewing: #b8862f;
+    --status-offer: #4d8b5f;
+    --status-rejected: #a65454;
+
+    --run-a: transparent;
+    --run-b: #f6ead9;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    font-family: -apple-system, "Segoe UI", sans-serif;
+    margin: 0;
+    padding: 2.5rem clamp(1rem, 5vw, 3rem);
+    background: var(--bg);
+    color: var(--ink);
+  }
+
+  h1 {
+    margin: 0 0 0.2rem;
+    font-size: 1.6rem;
+    letter-spacing: -0.01em;
+  }
+
+  .subtitle {
+    color: var(--ink-soft);
+    margin: 0 0 1.5rem;
+    font-size: 0.95rem;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 4px 14px rgba(154, 106, 60, 0.08);
+  }
+
+  table { border-collapse: collapse; width: 100%; }
+
+  th {
+    text-align: left;
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--ink-soft);
+    background: #f1e2ce;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  td {
+    padding: 0.9rem 1rem;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+  }
+
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: #fbf3e7; }
+
+  .company { font-weight: 600; }
+  .title { color: var(--ink-soft); }
+
+  .row-status td:first-child { border-left: 4px solid var(--row-color, var(--status-scraped)); }
+  .row-status { background: var(--run-color, transparent); }
+
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  select, textarea {
+    width: 100%;
+    font-family: inherit;
+    font-size: 0.85rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 0.4rem 0.5rem;
+    background: var(--surface);
+    color: var(--ink);
+  }
+
+  textarea { margin-top: 0.4rem; resize: vertical; }
+
+  select { font-weight: 600; }
+  select.status-scraped { color: var(--status-scraped); }
+  select.status-tailored { color: var(--status-tailored); }
+  select.status-not_applicable { color: var(--status-not_applicable); }
+  select.status-applied { color: var(--status-applied); }
+  select.status-interviewing { color: var(--status-interviewing); }
+  select.status-offer { color: var(--status-offer); }
+  select.status-rejected { color: var(--status-rejected); }
+
+  .tabs {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 1.2rem;
+  }
+
+  .tab {
+    padding: 0.5rem 1rem;
+    border-radius: 10px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--ink-soft);
+    text-decoration: none;
+    border: 1px solid transparent;
+  }
+
+  .tab:hover { text-decoration: none; background: #f1e2ce; }
+
+  .tab.current {
+    background: var(--surface);
+    border-color: var(--line);
+    color: var(--accent);
+    box-shadow: 0 2px 8px rgba(154, 106, 60, 0.08);
+  }
+
+  .tab .count { color: var(--ink-soft); font-weight: 400; }
+
+  button {
+    margin-top: 0.5rem;
+    background: var(--accent);
+    color: #fff8f0;
+    border: none;
+    border-radius: 8px;
+    padding: 0.4rem 0.9rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  button:hover { background: var(--accent-dark); }
+
+  .scraped-at { color: var(--ink-soft); font-size: 0.85rem; white-space: nowrap; }
+
+  .score-badge {
+    display: inline-block;
+    font-weight: 700;
+    font-size: 0.95rem;
+    padding: 0.15rem 0.55rem;
+    border-radius: 8px;
+  }
+
+  .score-high { background: #dcebe0; color: var(--status-offer); }
+  .score-mid { background: #f6e9cf; color: #9a6c1f; }
+  .score-low { background: #f3dcdc; color: var(--status-rejected); }
+  .score-none { background: #ece3d4; color: var(--ink-soft); font-weight: 400; }
+
+  .score-detail { display: block; font-size: 0.75rem; color: var(--ink-soft); margin-top: 0.2rem; }
+
+  .add-job-card {
+    display: flex;
+    gap: 0.6rem;
+    padding: 1rem 1.2rem;
+    margin-bottom: 1.2rem;
+  }
+
+  .add-job-card input[type="url"] {
+    flex: 1;
+    font-family: inherit;
+    font-size: 0.9rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 0.55rem 0.7rem;
+    background: var(--surface);
+    color: var(--ink);
+  }
+
+  .add-job-card button { margin-top: 0; white-space: nowrap; }
+
+  .add-job-error {
+    background: #f3dcdc;
+    color: var(--status-rejected);
+    border-radius: 10px;
+    padding: 0.7rem 1rem;
+    margin-bottom: 1.2rem;
+    font-size: 0.9rem;
+  }
+
+  /* Below this width a 6-column table is unreadable without horizontal
+     scroll, so the table reflows into one stacked card per job -- each
+     cell becomes a labeled row instead of a column. */
+  @media (max-width: 640px) {
+    body { padding: 1.2rem 1rem; }
+
+    .add-job-card { flex-direction: column; }
+
+    table, thead, tbody, th, td, tr { display: block; }
+    thead { display: none; }
+
+    tr.row-status {
+      border-bottom: 1px solid var(--line);
+      padding: 0.9rem 1rem;
+    }
+    tr.row-status:last-child { border-bottom: none; }
+
+    td {
+      border-bottom: none;
+      padding: 0.3rem 0;
+    }
+
+    td[data-label]::before {
+      content: attr(data-label);
+      display: block;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-soft);
+      margin-bottom: 0.15rem;
+    }
+
+    .scraped-at { white-space: normal; }
+  }
+</style>
+</head>
+<body>
+<h1>Job Application Tracker</h1>
+
+<form class="card add-job-card" method="post" action="{{ url_for('add_job_from_url') }}"
+      onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Working... (~30s)';">
+  <input type="url" name="url" placeholder="Paste a job posting URL (company careers page)" required>
+  <button type="submit">Add + Tailor</button>
+</form>
+{% if add_job_error %}
+<div class="add-job-error">Couldn't add that job: {{ add_job_error }}</div>
+{% endif %}
+
+<div class="tabs">
+  {% for tab_name in tabs %}
+  <a class="tab {{ 'current' if tab_name == current_tab else '' }}" href="{{ url_for('index', tab=tab_name) }}">
+    {{ tab_name.replace('_', ' ')|title }} <span class="count">({{ counts[tab_name] }})</span>
+  </a>
+  {% endfor %}
+</div>
+<p class="subtitle">{{ jobs|length }} job(s)</p>
+<div class="card">
+<table>
+<tr>
+  <th>Company</th><th>Posting</th><th>Fit</th><th>Resume</th><th>Status / Notes</th><th>Scraped</th>
+</tr>
+{% for job in jobs %}
+<tr class="row-status" style="--row-color: var(--status-{{ job.status }}); --run-color: var(--run-{{ 'a' if job.run_parity == 0 else 'b' }});">
+  <td data-label="Company">
+    <div class="company">{{ job.company }}</div>
+    <div class="title">{{ job.title }}</div>
+  </td>
+  <td data-label="Posting"><a href="{{ job.url }}" target="_blank">view listing</a></td>
+  <td data-label="Fit">
+    {% if job.coverage and job.coverage.required_pct is not none %}
+      {% set pct = job.coverage.required_pct %}
+      <a href="{{ url_for('coverage', slug=job.slug) }}">
+        <span class="score-badge {{ 'score-high' if pct >= 80 else ('score-mid' if pct >= 50 else 'score-low') }}">{{ pct }}%</span>
+      </a>
+      <span class="score-detail">{{ job.coverage.required_covered }}/{{ job.coverage.required_total }} required{% if job.coverage.preferred_pct is not none %}, {{ job.coverage.preferred_pct }}% preferred{% endif %}</span>
+    {% elif job.has_coverage %}
+      <a href="{{ url_for('coverage', slug=job.slug) }}"><span class="score-badge score-none">&mdash;</span></a>
+    {% else %}
+      <span class="score-badge score-none">&mdash;</span>
+    {% endif %}
+  </td>
+  <td data-label="Resume">
+    {% if job.resume_filename %}
+      <a href="{{ url_for('resume', filename=job.resume_filename) }}">download</a>
+    {% else %}
+      &mdash;
+    {% endif %}
+  </td>
+  <td data-label="Status / Notes">
+    <form method="post" action="{{ url_for('update', job_id=job.id) }}">
+      <input type="hidden" name="tab" value="{{ current_tab }}">
+      <select name="status" class="status-{{ job.status }}"
+        onchange="this.className = 'status-' + this.value">
+        {% for s in statuses %}
+        <option value="{{ s }}" {% if s == job.status %}selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+      </select>
+      <textarea name="notes" rows="2" placeholder="notes">{{ job.notes }}</textarea>
+      <button type="submit">Save</button>
+    </form>
+  </td>
+  <td class="scraped-at" data-label="Scraped">{{ job.scraped_at }}</td>
+</tr>
+{% endfor %}
+</table>
+</div>
+</body>
+</html>

@@ -1,0 +1,47 @@
+{
+  "meta": {
+    "owner": "Your Name",
+    "purpose": "Source of truth for resume bullets. Generation may only reword what is here.",
+    "last_updated": "2026-01-01",
+    "notes": "Copy to bullet_bank.json and fill in. Numbers in resume_variants are fabrication-checked against this file."
+  },
+  "roles": [
+    {
+      "role": "Software Engineer",
+      "company": "Example Co",
+      "location": "City, ST",
+      "dates": "Jun 2022 - Present",
+      "bullets": [
+        {
+          "id": "example_001",
+          "tier": "anchor",
+          "title": "Short label for this achievement",
+          "tags": ["python", "performance"],
+          "resume_variants": [
+            "One-line resume bullet with a real, sourced metric.",
+            "A second phrasing of the same fact for a different emphasis."
+          ],
+          "star_narrative": {
+            "problem": "",
+            "diagnosis": "",
+            "decision": "",
+            "scale_out": "",
+            "result": "",
+            "technical_deep_dive": ""
+          }
+        }
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "id": "example_proj_001",
+      "tier": "anchor",
+      "title": "Project name",
+      "tags": ["python"],
+      "stack": "Python, FastAPI",
+      "github": "github.com/your-handle/project",
+      "resume_variants": ["One-line project bullet."]
+    }
+  ]
+}

@@ -1,0 +1,144 @@
+<!doctype html>
+<html>
+<head>
+<title>Coverage &mdash; {{ slug }}</title>
+<style>
+  :root {
+    --bg: #f7ede1;
+    --surface: #fffaf3;
+    --ink: #4a3323;
+    --ink-soft: #8a715c;
+    --line: #e6d5bf;
+    --accent: #c1652f;
+    --good: #4d8b5f;
+    --bad: #a65454;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    font-family: -apple-system, "Segoe UI", sans-serif;
+    margin: 0;
+    padding: 2.5rem clamp(1rem, 5vw, 3rem);
+    background: var(--bg);
+    color: var(--ink);
+  }
+
+  a.back { color: var(--ink-soft); font-size: 0.85rem; text-decoration: none; }
+  a.back:hover { text-decoration: underline; }
+
+  h1 { margin: 0.6rem 0 1.5rem; font-size: 1.4rem; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 0.5rem 0;
+    margin-bottom: 1.5rem;
+    box-shadow: 0 4px 14px rgba(154, 106, 60, 0.08);
+  }
+
+  .row {
+    display: flex;
+    gap: 1.5rem;
+    padding: 0.9rem 1.3rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .row:last-child { border-bottom: none; }
+
+  .requirement {
+    flex: 0 0 30%;
+    font-weight: 600;
+  }
+
+  .addressed-by { flex: 1; }
+
+  .addressed-by ul { margin: 0; padding-left: 1.1rem; }
+  .addressed-by li { margin-bottom: 0.3rem; }
+
+  .none { color: var(--bad); font-style: italic; }
+
+  .section-label {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--ink-soft);
+    margin: 1.6rem 0 0.5rem;
+  }
+
+  .dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; margin-right: 0.5rem; }
+  .dot.good { background: var(--good); }
+  .dot.bad { background: var(--bad); }
+
+  .badge {
+    display: inline-block;
+    font-size: 0.68rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 0.1rem 0.4rem;
+    border-radius: 5px;
+    margin-left: 0.5rem;
+    vertical-align: middle;
+  }
+  .badge.required { background: #f1d9c8; color: var(--accent); }
+  .badge.preferred { background: #e9e0d2; color: var(--ink-soft); }
+
+  .omitted-note { color: var(--ink-soft); font-size: 0.85rem; margin: 0.6rem 1.3rem 0; }
+
+  .uncovered-list { list-style: none; margin: 0; padding: 0; }
+  .uncovered-list li { padding: 0.6rem 1.3rem; border-bottom: 1px solid var(--line); }
+  .uncovered-list li:last-child { border-bottom: none; }
+
+  /* Side-by-side requirement/bullets squeezes the requirement column to
+     near-illegible width on a phone -- stack them instead below this width. */
+  @media (max-width: 640px) {
+    body { padding: 1.2rem 1rem; }
+    .row { flex-direction: column; gap: 0.4rem; }
+    .requirement { flex: none; }
+  }
+</style>
+</head>
+<body>
+<a class="back" href="{{ url_for('index') }}">&larr; back to tracker</a>
+<h1>Requirement coverage &mdash; {{ slug }}</h1>
+
+<div class="card">
+{% for row in rows %}
+  <div class="row">
+    <div class="requirement">
+      <span class="dot {{ 'good' if row.bullets else 'bad' }}"></span>{{ row.requirement }}
+      <span class="badge {{ 'required' if row.is_required else 'preferred' }}">{{ 'required' if row.is_required else 'preferred' }}</span>
+    </div>
+    <div class="addressed-by">
+      {% if row.bullets %}
+        <ul>
+        {% for text in row.bullets %}
+          <li>{{ text }}</li>
+        {% endfor %}
+        </ul>
+      {% else %}
+        <span class="none">Not addressed on this resume</span>
+      {% endif %}
+    </div>
+  </div>
+{% endfor %}
+</div>
+{% if omitted_count %}
+<p class="omitted-note">+{{ omitted_count }} lower-priority preferred requirement(s) not shown.</p>
+{% endif %}
+
+{% if uncovered_requirements %}
+<div class="section-label">No coverage anywhere in the bullet bank (not just this resume)</div>
+<div class="card">
+  <ul class="uncovered-list">
+  {% for req in uncovered_requirements %}
+    <li>{{ req }}</li>
+  {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+</body>
+</html>

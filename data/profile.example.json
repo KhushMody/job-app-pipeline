@@ -1,0 +1,22 @@
+{
+  "name": "Your Name",
+  "email": "you@example.com",
+  "phone": "(555) 555-0100",
+  "location": "City, ST",
+  "links": {
+    "linkedin": "linkedin.com/in/your-handle",
+    "github": "github.com/your-handle"
+  },
+  "education": [
+    {
+      "school": "Your University",
+      "degree": "B.S. in Computer Science | GPA: 3.8 / 4.0",
+      "dates": "Aug 2018 - May 2022",
+      "location": "City, ST"
+    }
+  ],
+  "skills": {
+    "Languages": ["Python", "TypeScript"],
+    "Cloud & Infra": ["AWS", "Docker"]
+  }
+}

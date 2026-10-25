@@ -1,0 +1,13 @@
+# Core
+anthropic
+python-dotenv
+
+# Rendering
+python-docx
+pypdf  # page-count check after docx->pdf conversion (requires `soffice` from LibreOffice on PATH)
+
+# Dashboard
+flask
+
+# Autofill (later, not yet used)
+# playwright

@@ -1,0 +1,12 @@
+execution_engine: asyncio
+
+logger:
+  transports: [console]
+  level: info
+
+mcp:
+  servers:
+    playwright:
+      command: "npx"
+      args: ["@playwright/mcp@latest"]
+      description: "Drive browser automation via Playwright"

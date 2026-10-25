@@ -1,0 +1,12 @@
+[
+  {"name": "Stripe", "ats": "greenhouse", "token": "stripe"},
+  {"name": "Airbnb", "ats": "greenhouse", "token": "airbnb"},
+  {"name": "Robinhood", "ats": "greenhouse", "token": "robinhood"},
+  {"name": "Figma", "ats": "greenhouse", "token": "figma"},
+  {"name": "Brex", "ats": "greenhouse", "token": "brex"},
+  {"name": "Discord", "ats": "greenhouse", "token": "discord"},
+  {"name": "Coinbase", "ats": "greenhouse", "token": "coinbase"},
+  {"name": "Palantir", "ats": "lever", "token": "palantir"},
+  {"name": "OpenAI", "ats": "ashby", "token": "openai", "application_cap": {"count": 6, "days": 180}},
+  {"name": "Mercury", "ats": "ashby", "token": "mercury"}
+]
