@@ -191,6 +191,13 @@
     margin-top: 0.3rem;
   }
 
+  .cost-detail summary { cursor: pointer; font-weight: 600; }
+  .cost-list { list-style: none; margin: 0.4rem 0 0; padding: 0; font-size: 0.8rem; }
+  .cost-list li { padding: 0.3rem 0; border-bottom: 1px solid var(--line); }
+  .cost-list li:last-child { border-bottom: none; }
+  .cost-amount { font-weight: 600; }
+  .cost-total { margin-top: 0.3rem; font-size: 0.8rem; font-weight: 700; }
+
   .add-job-card {
     display: flex;
     gap: 0.6rem;
@@ -275,11 +282,11 @@
   </a>
   {% endfor %}
 </div>
-<p class="subtitle">{{ jobs|length }} job(s)</p>
+<p class="subtitle">{{ jobs|length }} job(s){% if tab_cost is not none %}, {% if not tab_cost_complete %}at least {% endif %}{{ tab_cost|usd(2) }} spent{% endif %}</p>
 <div class="card">
 <table>
 <tr>
-  <th>Company</th><th>Posting</th><th>Fit</th><th>Resume</th><th>Outreach</th><th>Status / Notes</th><th>Scraped</th>
+  <th>Company</th><th>Posting</th><th>Fit</th><th>Cost</th><th>Resume</th><th>Outreach</th><th>Status / Notes</th><th>Scraped</th>
 </tr>
 {% for job in jobs %}
 <tr class="row-status" id="job-{{ job.id }}" style="--row-color: var(--status-{{ job.status }}); --run-color: var(--run-{{ 'a' if job.run_parity == 0 else 'b' }});">
@@ -309,6 +316,20 @@
       <span class="score-badge score-none">&mdash;</span>
     {% endif %}
   </td>
+  <td data-label="Cost">{% if job.cost %}
+    <details class="cost-detail">
+      <summary>{% if not job.cost.complete %}at least {% endif %}{{ job.cost.total|usd }}</summary>
+      <ul class="cost-list">
+        {% for s in job.cost.stages %}
+        <li>
+          <strong>{{ s.stage }}</strong> <span class="cost-amount">{% if s.cost is none %}price unknown{% else %}{{ s.cost|usd(4) }}{% endif %}</span>
+          <span class="score-detail">{{ s.model }}, {{ s.calls }} call{{ '' if s.calls == 1 else 's' }}, {{ '{:,}'.format(s.input) }} in, {{ '{:,}'.format(s.output) }} out{% if s.cache_read %}, {{ '{:,}'.format(s.cache_read) }} cached{% endif %}{% if s.searches %}, {{ s.searches }} search{{ '' if s.searches == 1 else 'es' }}{% endif %}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      <div class="cost-total">Total: {% if not job.cost.complete %}at least {% endif %}{{ job.cost.total|usd(4) }}</div>
+    </details>
+  {% else %}&mdash;{% endif %}</td>
   <td data-label="Resume">
     {% if job.resume_filename %}
       <a href="{{ url_for('resume', filename=job.resume_filename) }}">download</a>

@@ -34,6 +34,7 @@ from flask import Flask, abort, redirect, render_template, request, send_from_di
 from main import NotApplicableError, run_pipeline
 from src.scraper.url_client import fetch_job_page, slugify_url
 from src.outreach.outreach import find_contact, posting_text, search_url
+from src.tracker.costs import format_usd, job_costs
 from src.tracker.db import (
     STATUSES, add_job, get_job, init_db, list_contacts, list_jobs, mark_not_applicable, mark_tailored, update_job,
 )
@@ -65,6 +66,7 @@ TABS = {
 DEFAULT_TAB = "active"
 
 app = Flask(__name__)
+app.jinja_env.filters["usd"] = format_usd
 
 
 def _coverage_rows(slug: str):
@@ -151,6 +153,7 @@ def index():
 
     all_jobs = list_jobs()
     contacts = list_contacts()
+    costs = job_costs()
     # list_jobs() orders by scraped_at DESC, so one daily_run (or one
     # paste-a-link add) is a contiguous block sharing the same scraped_at --
     # toggling a color each time it changes marks run boundaries with just 2
@@ -169,12 +172,17 @@ def index():
         job["coverage"] = _coverage_score(rows) if rows is not None else None
         contact = contacts.get(job["slug"])
         job["contact"] = {**contact, "search_url": search_url(job["company"])} if contact else None
+        job["cost"] = costs.get(job["slug"])
 
     counts = {name: sum(1 for j in all_jobs if j["status"] in statuses) for name, statuses in TABS.items()}
     jobs = [j for j in all_jobs if j["status"] in TABS[tab]]
+    # Jobs with no usage rows add nothing: unknown is not free.
+    costed = [j["cost"] for j in jobs if j["cost"]]
+    tab_cost = sum(c["total"] for c in costed) if costed else None
+    tab_cost_complete = all(c["complete"] for c in costed)
 
     return render_template(
-        "index.html", jobs=jobs, statuses=STATUSES, tabs=TABS, current_tab=tab, counts=counts,
+        "index.html", tab_cost=tab_cost, tab_cost_complete=tab_cost_complete, jobs=jobs, statuses=STATUSES, tabs=TABS, current_tab=tab, counts=counts,
         add_job_error=request.args.get("add_job_error"),
     )
 

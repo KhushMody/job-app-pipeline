@@ -16,9 +16,26 @@ def _job(**over):
     return row
 
 
-def _page(jobs, tab="active", contacts=None):
-    with patch("dashboard.list_jobs", return_value=jobs), patch("dashboard.list_contacts", return_value=contacts or {}):
+def _page(jobs, tab="active", contacts=None, costs=None):
+    with patch("dashboard.list_jobs", return_value=jobs), patch("dashboard.list_contacts", return_value=contacts or {}), \
+            patch("dashboard.job_costs", return_value=costs or {}):
         return dashboard.app.test_client().get(f"/?tab={tab}").get_data(as_text=True)
+
+
+def _cost(**over):
+    cost = {
+        "total": 0.0729, "complete": True,
+        "stages": [
+            {"stage": "parse", "model": "claude-sonnet-5", "calls": 1, "input": 1787, "output": 805,
+             "cache_read": 0, "searches": 0, "cost": 0.0116},
+            {"stage": "generate", "model": "claude-sonnet-5", "calls": 1, "input": 7023, "output": 2332,
+             "cache_read": 0, "searches": 0, "cost": 0.0374},
+            {"stage": "outreach", "model": "claude-haiku-5-5", "calls": 1, "input": 30592, "output": 1707,
+             "cache_read": 0, "searches": 2, "cost": 0.0239},
+        ],
+    }
+    cost.update(over)
+    return cost
 
 
 def _contact_row(**over):
@@ -102,3 +119,39 @@ def test_error_row_that_kept_a_contact_still_shows_lookup_failed():
     row = _contact_row(result="error", message="", error="OutreachError: message is 230 characters, limit is 200")
     html = _page([_job()], contacts={"acme_1": row})
     assert "Lookup failed" in html and "Jane Doe" in html and "OutreachError: message is 230" in html
+
+
+def test_cost_cell_shows_the_total_and_a_breakdown_by_stage():
+    html = _page([_job()], costs={"acme_1": _cost()})
+    assert '<details class="cost-detail">' in html and "$0.073" in html
+    assert "claude-sonnet-5, 1 call, 1,787 in, 805 out" in html
+    assert "claude-haiku-5-5, 1 call, 30,592 in, 1,707 out, 2 searches" in html
+    assert "$0.0116" in html and "$0.0239" in html and "Total: $0.0729" in html
+
+
+def test_job_without_cost_data_shows_a_dash_not_zero():
+    html = _page([_job()])
+    assert '<td data-label="Cost">&mdash;</td>' in html and "<details" not in html
+
+
+def test_unpriced_stage_says_price_unknown_and_the_total_says_at_least():
+    stages = [{"stage": "parse", "model": "claude-future-9", "calls": 1, "input": 10, "output": 5,
+               "cache_read": 0, "searches": 0, "cost": None}]
+    html = _page([_job()], costs={"acme_1": _cost(total=0.0116, complete=False, stages=stages)})
+    assert "price unknown" in html and "at least $0.012" in html
+
+
+def test_subtitle_shows_the_tabs_total_spend():
+    jobs = [_job(), _job(id=2, slug="acme_2")]
+    html = _page(jobs, costs={"acme_1": _cost(total=0.5), "acme_2": _cost(total=0.25)})
+    assert "2 job(s), $0.75 spent" in html
+
+
+def test_subtitle_total_says_at_least_when_any_cost_is_incomplete():
+    jobs = [_job(), _job(id=2, slug="acme_2")]
+    html = _page(jobs, costs={"acme_1": _cost(total=0.5), "acme_2": _cost(total=0.25, complete=False)})
+    assert "2 job(s), at least $0.75 spent" in html
+
+
+def test_subtitle_has_no_total_when_no_job_has_cost_data():
+    assert "1 job(s)</p>" in _page([_job()])
