@@ -2,6 +2,13 @@
 
 One entry per decision, newest first: what, why, what we rejected.
 
+## 2026-10-25: Cost shown per job, computed at page load from list prices
+- **Decision:** The dashboard's Cost column sums `llm_usage` rows per job and prices them with a table in `src/tracker/costs.py`. A job with no usage rows shows a dash, not $0.
+- **Why:** Per-job cost was invisible, and the usage log already records tokens and searches. Computing at read time means a corrected price fixes history, with no stored cost to migrate.
+- **Limits:** Cache-write tokens are not logged (about $0.0002 per gate batch, estimate). The Sonnet 5 price and the cache-read rates are inferred from the model reference, not read from a price list (confidence medium). These are list prices, not the invoice.
+- **Rejected:** Storing a cost per row (goes stale when prices change); a tokens-only column (dollars are what the owner asked for).
+- **Spec:** `docs/superpowers/specs/2026-10-25-cost-column-design.md`
+
 ## 2026-10-25: Outreach is an on-demand button, never automatic or sent
 - **Decision:** A "Find contact" button per dashboard row runs one lookup and shows a message to copy. Nothing is sent and the daily run does not look anyone up.
 - **Why:** Each lookup costs real money (estimate about $0.03 to $0.05; `llm_usage` will measure it) and most scraped jobs will never be applied to. The user chooses which jobs are worth it.

@@ -62,6 +62,8 @@ All stages below are built and have run end-to-end against real postings.
 - [x] `src/outreach/` -- dashboard "Find contact" button: one Haiku call with web search finds a
       recruiter or hiring-team contact and drafts a message of at most 200 characters to copy
       (never sent; names are checked against the search results)
+- [x] Cost column in the dashboard -- per-job cost from `llm_usage` at list prices, with a
+      click-to-expand breakdown by stage (`src/tracker/costs.py`)
 - [ ] `src/autofill/` -- not started, deprioritized
 
 ## Decisions made (and why)

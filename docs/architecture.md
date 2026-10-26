@@ -37,8 +37,9 @@ flowchart LR
 | Review gate | `src/generation/review.py` | Human or auto approval; nothing skips it. |
 | Renderer | `src/rendering/` | One-page docx from approved bullets. |
 | Tracker | `src/tracker/db.py` | SQLite: `jobs` (status, fit fields), `contacts` (one outreach row per job), `llm_usage` (tokens and `web_searches` per model call). |
-| Dashboard | `dashboard.py` | Flask UI: statuses, notes, resumes, gate badge, Low Fit tab. |
+| Dashboard | `dashboard.py` | Flask UI: statuses, notes, resumes, gate badge, Low Fit tab, cost column. |
 | Outreach | `src/outreach/` | On demand from a dashboard button: one Haiku call with web search (at most 3) finds one recruiter or hiring-team contact and drafts a message of at most 200 characters for copying. A contact is kept only if its two-word name appears as whole words in the text of the search result at its profile URL, and the profile and source URLs are http(s) URLs from the results (the stored URLs are the results' own). Saved as one `contacts` row per job (`found`, `not_found` or `error`). A search where every result is an error, a body that starts with a greeting, or a rewrite that is empty or cut off is saved as `error`. Nothing is ever truncated or sent. |
+| Cost | `src/tracker/costs.py` | Per-job cost from `llm_usage` at list prices (a table keyed by model), computed when the dashboard loads. The Cost column shows the total with a click-to-expand breakdown by stage; jobs with no usage rows show a dash. Update `PRICES` when a model or price changes. |
 
 ## Where to look
 
@@ -47,3 +48,4 @@ flowchart LR
 - Measured cost: `SELECT stage, model, SUM(input_tokens), SUM(output_tokens), SUM(cache_read_tokens), SUM(web_searches) FROM llm_usage GROUP BY stage, model;`
 - Calibration: `python -m src.fit_gate.calibrate sample`, label the CSV, then `run`. `run` makes real, billed Haiku calls (about 20).
 - Outreach design: `docs/superpowers/specs/2026-10-25-outreach-design.md`. One real lookup from the terminal (real, billed call): `python -m src.outreach.outreach <slug>`.
+- Cost column design: `docs/superpowers/specs/2026-10-25-cost-column-design.md`

@@ -1,7 +1,7 @@
 # Cost column: design
 
 Date: 2026-10-25
-Status: draft for review
+Status: approved
 
 ## Goal
 
