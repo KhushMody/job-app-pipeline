@@ -282,7 +282,7 @@
   </a>
   {% endfor %}
 </div>
-<p class="subtitle">{{ jobs|length }} job(s){% if tab_cost is not none %}, {% if not tab_cost_complete %}at least {% endif %}{{ tab_cost|usd(2) }} spent{% endif %}</p>
+<p class="subtitle">{{ jobs|length }} job(s){% if tab_cost is not none %}, {% if not tab_cost_complete and tab_cost == 0 %}cost unknown{% else %}{% if not tab_cost_complete %}at least {% endif %}{{ tab_cost|usd(2) }} spent{% endif %}{% endif %}</p>
 <div class="card">
 <table>
 <tr>
@@ -318,7 +318,7 @@
   </td>
   <td data-label="Cost">{% if job.cost %}
     <details class="cost-detail">
-      <summary>{% if not job.cost.complete %}at least {% endif %}{{ job.cost.total|usd }}</summary>
+      <summary>{% if not job.cost.complete and job.cost.total == 0 %}price unknown{% else %}{% if not job.cost.complete %}at least {% endif %}{{ job.cost.total|usd }}{% endif %}</summary>
       <ul class="cost-list">
         {% for s in job.cost.stages %}
         <li>
@@ -327,7 +327,7 @@
         </li>
         {% endfor %}
       </ul>
-      <div class="cost-total">Total: {% if not job.cost.complete %}at least {% endif %}{{ job.cost.total|usd(4) }}</div>
+      <div class="cost-total">Total: {% if not job.cost.complete and job.cost.total == 0 %}price unknown{% else %}{% if not job.cost.complete %}at least {% endif %}{{ job.cost.total|usd(4) }}{% endif %}</div>
     </details>
   {% else %}&mdash;{% endif %}</td>
   <td data-label="Resume">

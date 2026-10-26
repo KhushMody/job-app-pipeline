@@ -155,3 +155,11 @@ def test_subtitle_total_says_at_least_when_any_cost_is_incomplete():
 
 def test_subtitle_has_no_total_when_no_job_has_cost_data():
     assert "1 job(s)</p>" in _page([_job()])
+
+
+def test_job_with_only_unpriced_models_says_price_unknown_not_zero():
+    stages = [{"stage": "parse", "model": "claude-future-9", "calls": 1, "input": 10, "output": 5,
+               "cache_read": 0, "searches": 0, "cost": None}]
+    html = _page([_job()], costs={"acme_1": _cost(total=0.0, complete=False, stages=stages)})
+    assert "<summary>price unknown</summary>" in html and "Total: price unknown" in html
+    assert "at least $0.000" not in html and "1 job(s), cost unknown</p>" in html

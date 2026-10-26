@@ -18,7 +18,7 @@ cache-read tokens, searches. Stages today: `fit_gate`, `parse`, `generate`,
 processed since then have rows (15 of 133 jobs when this was written).
 
 Measured from the log on 2026-10-25 (computed here from the logged tokens and
-the prices below; verify by running the cost query in `docs/architecture.md`):
+the prices below; verify by running the token query in `docs/architecture.md` and applying the prices, or by calling `job_costs()`):
 
 | Stage | Model | Cost per call |
 |---|---|---|
@@ -41,7 +41,7 @@ the prices below; verify by running the cost query in `docs/architecture.md`):
 |---|---|
 | Where it shows | A Cost column; the cell shows the job total |
 | Breakdown | Native `<details>` expand in the cell: one row per stage, plus a total. No JavaScript. |
-| Job with no usage rows | `-`, not `$0.00` (unknown is not free) |
+| Job with no usage rows | A dash (`&mdash;`, as the other cells use), not `$0.00` (unknown is not free) |
 | Prices | A small table in code, keyed by model name |
 | When computed | At page load from `llm_usage`, not stored |
 | Extra | The line under the tab title also shows total spend for that tab's jobs |
@@ -93,9 +93,12 @@ model.
 
 - `index()` calls `job_costs()` once and sets `job["cost"]` (or `None`).
 - A **Cost** column after Fit. With data: `<details><summary>$0.051</summary>`
-  and a small table (stage, model, calls, tokens in and out, cache reads,
-  searches, dollars) with a total row. An unpriced stage shows "price unknown"
-  and the summary reads `at least $X`. Without data: `-`.
+  and a plain list, one item per stage (stage, dollars, then model, calls, tokens
+  in and out, cache reads, searches), with a total line. A list, not a nested
+  table, because the mobile CSS makes table elements block-level. An unpriced
+  stage shows "price unknown" and the summary reads `at least $X`; a job where
+  every stage is unpriced reads "price unknown", and the tab line "cost unknown".
+  Without data: a dash.
 - Display rounding: totals to 3 decimals, `<$0.001` below that; breakdown rows
   to 4 decimals.
 - The subtitle line becomes `N job(s), $X.XX spent` for the tab's jobs with
@@ -109,7 +112,7 @@ model.
 - Cache-write tokens are not logged, so costs undercount slightly: the first
   gate call in a 5-minute window writes a cached prefix of about 1.5K tokens at
   a 1.25x premium, roughly $0.0002.
-- Jobs processed before 2026-10-24 have no data and show `-`.
+- Jobs processed before 2026-10-24 have no data and show a dash.
 - Costs use list prices. Discounts or credits on the account are not
   reflected; the Anthropic Console usage page is the authority.
 
@@ -130,7 +133,7 @@ Unit tests with a temp SQLite file and synthetic rows, no network:
 Dashboard tests (patch `dashboard.job_costs`; the existing `_page` helper gets
 the same patch so tests never read the live DB):
 - The cell shows the total and the breakdown rows.
-- A job with no data shows `-`.
+- A job with no data shows a dash.
 - An unpriced stage shows "price unknown" and `at least`.
 - The subtitle shows the tab's total, and hides it when no data.
 

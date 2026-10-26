@@ -506,7 +506,7 @@ No server and no API calls. This runs the new code on a copy of the live usage l
 - [ ] **Step 1: Totals on a copy of the DB**
 
 ```bash
-S=/private/tmp/claude-501/-Users-khushmody-Documents-Projects-job-app-pipeline/95f7c5d1-e9dd-4e6b-9edc-9fa3654caa83/scratchpad
+S=$(mktemp -d)
 cp data/tracker.db $S/cost-check.db
 .venv/bin/python - <<EOF
 from src.tracker.costs import job_costs
