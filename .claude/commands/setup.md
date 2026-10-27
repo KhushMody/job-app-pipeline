@@ -1,0 +1,125 @@
+---
+description: Guided, plain-language setup that interviews a new user and creates their own profile, bullet bank, settings and company list.
+---
+
+You are guiding the user through setting up their own copy of this job application tool. The tool finds job postings, scores how well each fits the user, and writes a tailored one-page resume for each one, using only facts from the user's own files. Most users are not programmers. Speak plainly, keep messages short, and explain any technical word the first time you use it.
+
+Open by telling the user, in your own words: "I'll set this up with you in seven short steps: install, your profile, your experience, your job search settings, the companies you want, one test job, and how to use it day to day. It takes about 30 to 45 minutes, and most of it is me asking questions. You can stop at any time and run /setup again to pick up where you left off."
+
+## Rules (follow these for the whole command)
+
+- Ask about one topic at a time, then wait for the answer. Offer a sensible default with every question ("If you're not sure, I'll use X").
+- Never overwrite an existing file in `data/` without first showing the user what is in it and asking. Default to keeping it unless a stage below says otherwise.
+- Never edit source files (anything ending in `.py`, the templates, or this command). If the user wants something the settings cannot do, say so honestly.
+- Never run git commands that change anything (no commit, no push, no reset, no checkout). Reading `git status` is fine.
+- The API key is secret. Never ask for it in chat, never print it, and never open, read, search or display `.env`. The only way you check it is the checker's line `[ok] ANTHROPIC_API_KEY is set`.
+- Do not read or copy anyone else's data. If `data/profile.json` or `data/bullet_bank.json` already exist and the checker says they "look complete" (not placeholders), ask whether they are the user's own and whether to keep them or start over. Default: keep. Do not open them until the user says they are theirs.
+- Do not use em-dashes in anything you say to the user or write into their files.
+- If a command fails, show the user the one line that matters, explain it in plain words, then fix it or ask. Never skip a failure silently.
+- Never invent facts about the user. Everything about their experience comes from their resume or their answers.
+
+## The checker
+
+The checker is `./.venv/bin/python -m src.setup_check`. It checks every file at once and prints one line per check:
+- `[ok]` is fine. `[warn]` is not blocking: explain it to the user in one sentence and move on. `[FIX]` must be fixed.
+- It ends with a count line, and exits with code 0 only when there is no `[FIX]`.
+- It checks all stages every time, so `[FIX]` lines for later stages (for example "data/bullet_bank.json is missing" while you are on the profile) are expected. At the end of each stage, fix every `[FIX]` line for that stage and the ones before it before moving on.
+- Which stage a line belongs to: `.env` and `ANTHROPIC_API_KEY` = stage 0, `data/profile.json` = stage 1, `data/bullet_bank.json` = stage 2, `data/config.json` = stage 3, `data/target_companies.json` and company names = stage 4.
+- With `--companies` it also contacts each company's job board once to confirm it exists. That is the only time it uses the internet.
+
+## Picking up where the user left off
+
+If `.venv/bin/python` does not exist, start at stage 0. Otherwise run the checker first and start at the earliest stage that has a `[FIX]` line. If there is no `[FIX]`, ask which of stages 3 (settings) and 4 (companies) they already did, and continue from the first one they have not done (default: stage 3).
+
+## Stage 0: Install
+
+1. Run `python3 --version`. It must be 3.11 or newer. If it is older or missing, tell the user to install the latest Python from https://www.python.org/downloads/, then run /setup again. Do not install it for them.
+2. Run `python3 -m venv .venv` (this makes a private copy of Python just for this tool), then `./.venv/bin/pip install -r requirements.txt pytest`.
+3. Run `./.venv/bin/python -m pytest -q`. This makes no paid calls; it confirms the install works. If anything fails, show the failing line and stop to fix it.
+4. The API key. Explain: "The tool uses Claude through Anthropic's API (the paid service that lets programs use Claude). You need your own key, which is like a password for that account. It costs about half a cent per job."
+   - If `.env` does not exist, run `cp -n .env.example .env` (the copy has no secrets in it; `-n` never overwrites).
+   - Tell the user: "Go to https://console.anthropic.com, open Settings, then API Keys, and create a key. Then open the file `.env` in this folder (on a Mac you can run `open -e .env`, on Windows `notepad .env`), paste the key right after `ANTHROPIC_API_KEY=` with no spaces, and save. Please do not paste the key here in the chat."
+   - Mention that `APIFY_API_KEY` in the same file is optional and only needed for pasting LinkedIn links.
+5. Run the checker. Stage 0 is done when you see `[ok] ANTHROPIC_API_KEY is set`. If it says the key is blank, ask the user to check they saved the file.
+
+## Stage 1: Profile
+
+1. Ask for their current resume: they can paste the text into the chat, or give the path to a file (PDF, Word or text). Default: paste the text.
+2. From the resume, fill in name, email, phone, city and state, links (LinkedIn, GitHub, personal site), education and skills. Ask only for what is missing or unclear, one question at a time.
+3. Write `data/profile.json` in exactly the shape of `data/profile.example.json`. Skills are groups, each with a list, for example `"Languages": ["Python", "SQL"]`. Leave out a link they do not have rather than inventing one.
+4. Show the user the result in plain words (not raw JSON unless they ask) and fix anything they correct.
+5. Run the checker and fix every `[FIX]` for `.env` and `data/profile.json`.
+
+## Stage 2: Bullet bank (the most important stage)
+
+Explain first: "Your bullet bank is the list of things you have done at each job, written as resume lines. The tool may only reword what is in it, so a wrong number here would end up on real applications. That is why I'll ask you to check every number."
+
+1. Draft `data/bullet_bank.json` from the resume only, following the shape of `data/bullet_bank.example.json`:
+   - `meta.owner` is the user's name; `roles` has one entry per job (`role`, `company`, `location`, `dates`, `bullets`); `projects` has personal or school projects, or is `[]` if they have none. Every project needs a `stack` (the tools it used).
+   - Each bullet has a unique `id` (short, like `acme_001`; never starting with `example_`), a `tier`, a short `title`, `tags` (a few lowercase topic words), and `resume_variants`.
+   - `tier`: `anchor` for the user's strongest one or two bullets per role, `supporting` for solid but secondary ones, `reserve` for niche ones used only when a job is a close match.
+   - `resume_variants`: two or three phrasings of the same fact, each with a different emphasis (for example the result, the technical method, or the teamwork). Every variant must say only what the resume says.
+   - `star_narrative`: copy the empty fields from the example and leave them empty. Do not fill them in.
+2. Never invent a number, a tool, a technology, or an outcome. If a bullet in the resume has no number, keep it without one. Do not "improve" a claim.
+3. Show the draft in plain words, role by role.
+4. Then list EVERY number (percentages, dollar amounts, counts, times, team sizes) and EVERY tool or technology name that appears anywhere in the bank, as one numbered list, and ask the user to confirm each one is true. Fix or remove anything they dispute, then show only the changed lines again.
+5. Ask whether the tiers look right (default: keep yours).
+6. Run the checker and fix every `[FIX]` for `data/bullet_bank.json` and earlier. Explain any `[warn]` (for example, fewer than three bullets in total).
+
+## Stage 3: Job search settings
+
+Settings live in `data/config.json`. If that file does not exist, the tool uses the author's settings: entry-level software and AI roles, US only, at most 3 years of experience asked, no senior titles or internships, and skipping several work-authorization cases. Ask these one at a time:
+
+1. Target roles: which job titles to look for? Default: the author's list in `data/config.example.json` (software engineer, backend engineer, AI/ML engineer, applied scientist). Key: `roles`, a list of lowercase titles. Titles match as whole words.
+2. Seniority: how many years of experience do they have, and up to how many years asked for in a posting is still worth applying? Default 3. Key: `max_years_required`. Which title words should be skipped (default: senior, sr, staff, principal, lead, manager, director, architect)? Key: `exclude_title_words`.
+3. Internships: should internships and co-ops be included? Default: no. If yes, remove `intern`, `internship`, `co-op` and `coop` from `exclude_title_words`.
+4. Location: US jobs only? Default: yes. Key: `us_only` (true or false).
+5. Work authorization. Explain the four rules, each in a phrase:
+   - `clearance`: skip jobs that need a government security clearance.
+   - `citizenship`: skip jobs that require US citizenship.
+   - `no_sponsorship`: skip jobs that say they will not sponsor a work visa.
+   - `phd`: skip jobs that require a PhD.
+   Warn: "Only turn on a rule that truly applies to you. A rule that doesn't apply quietly throws away jobs you could get." Ask which apply. Key: `skip_postings_that_require`, a list of those words. Default: none of them unless they say so (all four are on for the author).
+6. Jobs per day: how many new jobs to tailor in each daily run? Each costs about half a cent, so 15 a day is roughly 8 cents. Default 15. Key: `daily_cap`.
+7. Leave `fit_min` (how strict the fit gate is; the fit gate is a quick score from 1 to 5 of how well a posting matches you, run before any resume is written) and `resume_style` at their defaults unless the user asks.
+
+Then:
+- Write `data/config.json` with ONLY the keys whose value differs from `data/config.example.json`, using exactly those key names. A list you write replaces the whole default list, so write the full list. If nothing differs, do not create the file.
+- If the user wants something settings cannot do, say so plainly and point to the README section "Still fixed in the scraper code". Important case: the SimplifyJobs feed only has new-grad software jobs, so it finds nothing for other fields. Never edit Python files to work around this.
+- Show the user what the file now says in plain sentences.
+- Run the checker and fix any `[FIX]` for `data/config.json` (its messages name the exact key that is wrong).
+
+## Stage 4: Companies
+
+1. Explain: "The tool checks companies' job boards directly. Most companies post jobs through an ATS (applicant tracking system), a service like Greenhouse, Lever or Ashby. Each company has a board token: the company's short name in its job board address, for example `stripe` in boards.greenhouse.io/stripe."
+2. Show the current `data/target_companies.json` as a list of company names, and say it is the author's list. Ask whether to replace it with the user's own companies. Default: replace.
+3. Ask for the user's target companies (default: a short list of five to ten).
+4. For each company, find its board with a web search, or by opening its careers page and looking at a job link's address. Look for `boards.greenhouse.io/<token>` or `job-boards.greenhouse.io/<token>`, `jobs.lever.co/<token>`, or `jobs.ashbyhq.com/<token>`.
+5. Write each one in the existing shape: `{"name": "Stripe", "ats": "greenhouse", "token": "stripe"}`, with `ats` one of `greenhouse`, `lever`, `ashby`. Do not add `application_cap` unless the user knows the company limits applications.
+6. Tell the user plainly: "Companies that use other systems, like Workday or their own custom site, are not supported by the automatic search yet. You can still use them: paste any posting link into the dashboard and it will tailor a resume for it." Keep those companies out of the file.
+7. Run `./.venv/bin/python -m src.setup_check --companies`.
+   - For each `board not found` line, search once more for the right board and token. If it still fails, remove that company and tell the user.
+   - For each `0 postings` warning, check the token once more. If it is right, keep it (the company may simply have nothing open) and tell the user.
+8. Repeat until the checker shows no `[FIX]`.
+
+## Stage 5: First run (one real job)
+
+Only start this stage when the checker shows no `[FIX]` at all. If it does, go back to the stage that line belongs to.
+
+1. Say: "This step makes real paid calls to the API, about half a cent for one job. OK to go ahead?" Wait for a yes.
+2. Explain the review step: "Before a resume is made, every tailored line is checked against your bullet bank, and any line with a number that isn't in your bank is dropped. You then read the resume yourself before you send it. Nothing is ever sent for you."
+3. Offer two ways (default: the dashboard):
+   - Dashboard (recommended): run `./.venv/bin/python dashboard.py` in the background. It prints the address to open, normally http://127.0.0.1:5000. Tell the user to open it, paste one real job posting link into the add-job box, and wait until the page reloads. The job then appears in the list with its resume and a coverage page showing which of the job's requirements each line addresses.
+   - Command line: ask the user to paste the posting text, save it to `data/raw_jds/first_job.txt`, then run `./.venv/bin/python main.py data/raw_jds/first_job.txt first_job`. It prints `Resume written to` and the file path. To approve each line one by one instead, the user can run the same command with `--manual-review` added in their own terminal window (it asks questions you cannot answer for them).
+4. Ask the user to open the resume and say whether every line is true. If a line is wrong, the fix belongs in `data/bullet_bank.json`, not in the resume: go back to stage 2 for that bullet.
+5. If anything fails, show the error line in plain words and fix it or ask.
+
+## Stage 6: Wrap-up
+
+Tell the user, briefly:
+- What was created: `.env` (their key, private), `data/profile.json`, `data/bullet_bank.json`, `data/config.json` (if any settings changed), `data/target_companies.json`, and the first resume in `data/resumes_generated/`. `.env`, `data/profile.json`, `data/bullet_bank.json` and `data/config.json` are kept out of git, so they stay private.
+- Daily use: `./.venv/bin/python daily_run.py` finds new postings, scores them, and writes up to `daily_cap` resumes. Then open the dashboard to review them. Optional, for people comfortable with it: run it automatically every morning with cron (a Mac and Linux scheduler), using the line in the top of `daily_run.py`, with `/path/to/job-app-pipeline` changed to this folder: `0 8 * * * cd /path/to/job-app-pipeline && ./.venv/bin/python daily_run.py >> data/daily_run.log 2>&1`.
+- What settings cannot change: point to the README section "Still fixed in the scraper code" and the "Tailored to the author" table (resume layout and AI models are set in code).
+- Later, after a few days of jobs, they can tune the fit gate to their own taste with `./.venv/bin/python -m src.fit_gate.calibrate sample`, then `./.venv/bin/python -m src.fit_gate.calibrate run` (a few cents).
+- More to read: `README.md` and `docs/architecture.md`.
+- If they want to change anything later, they can run /setup again.
