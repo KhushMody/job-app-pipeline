@@ -376,3 +376,12 @@ def test_singular_grammar(root):
     b["projects"] = []
     put(root, "bullet_bank", b)
     assert "only 1 bullet or project in total" in text(sc.check_bank(root))
+
+
+def test_bank_role_without_bullets_key_is_fix(root):
+    b = good_bank()
+    b["roles"].append({"role": "Intern", "company": "Old Co", "dates": "2020"})
+    put(root, "bullet_bank", b)
+    r = sc.check_bank(root)
+    assert [lv for lv, m in r if "needs 'bullets'" in m] == ["FIX"]
+    assert levels(r) == ["FIX"]
