@@ -90,3 +90,8 @@ def test_load_config_returns_a_copy(tmp_path):
     cfg["resume_style"]["avoid"].append("x")
     assert "x" not in DEFAULTS["roles"]
     assert "x" not in DEFAULTS["resume_style"]["avoid"]
+
+
+def test_unknown_avoid_value_is_an_error(tmp_path):
+    with pytest.raises(ValueError, match=r"resume_style.avoid.*unknown.*hyphens"):
+        load_config(_write(tmp_path, {"resume_style": {"avoid": ["colons", "hyphens"]}}))

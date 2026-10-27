@@ -16,12 +16,7 @@ from src.generation.review import review_and_save
 from src.jd_parser.parser import parse_and_save
 from src.rendering.renderer import render_resume
 
-# Only checked against required_skills, not the raw JD -- the JD parser has
-# already done the hard work of separating "required" from "preferred" and
-# dropping non-requirement prose (EEO boilerplate, "may be required
-# depending on program", etc.), so a bare keyword match here is high
-# precision in a way it wouldn't be against raw text.
-_NEVER = r"(?!)"  # matches nothing, for a rule that is not configured
+_NEVER = r"(?!)"  # a regex that never matches, for a rule that is not configured
 
 
 def _build_res(skip):
@@ -33,6 +28,11 @@ def _build_res(skip):
 # ponytail: bare "ph.?d" match, not "or equivalent experience" aware -- a JD
 # that explicitly allows equivalent experience in place of a PhD still gets
 # rejected here. Upgrade if that costs a real job you'd have qualified for.
+# Only checked against required_skills, not the raw JD -- the JD parser has
+# already done the hard work of separating "required" from "preferred" and
+# dropping non-requirement prose (EEO boilerplate, "may be required
+# depending on program", etc.), so a bare keyword match here is high
+# precision in a way it wouldn't be against raw text.
 CLEARANCE_CITIZENSHIP_RE, PHD_REQUIRED_RE = _build_res(CONFIG["skip_postings_that_require"])
 
 

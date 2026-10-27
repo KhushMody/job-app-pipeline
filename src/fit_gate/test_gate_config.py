@@ -19,6 +19,10 @@ def test_default_rubric_matches_main():
     assert hashlib.sha256(rubric(*DEFAULTS["skip_postings_that_require"]).encode()).hexdigest() == MAIN_RUBRIC_SHA256
 
 
+def test_module_rubric_is_built_from_config():
+    assert gate.RUBRIC == gate._build_rubric(gate.CONFIG["skip_postings_that_require"])
+
+
 def test_without_no_sponsorship_keeps_clearance_case():
     r = rubric("clearance", "citizenship", "phd")
     assert SPONSOR not in r and "sponsor work visas" not in r

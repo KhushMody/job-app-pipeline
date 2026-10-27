@@ -19,6 +19,10 @@ def test_default_prompt_matches_main():
     assert hashlib.sha256(prompt.encode()).hexdigest() == MAIN_PROMPT_SHA256
 
 
+def test_module_prompt_is_built_from_config():
+    assert generator.SYSTEM_PROMPT == generator._build_system_prompt(generator.CONFIG["resume_style"]["avoid"])
+
+
 @pytest.mark.parametrize("avoid,phrase", [
     (["colons"], "do NOT use colons anywhere"),
     (["em-dashes", "colons"], "do NOT use em-dashes or colons anywhere"),

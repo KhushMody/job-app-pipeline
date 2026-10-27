@@ -34,6 +34,7 @@ DEFAULTS = {
 }
 
 SKIP_VALUES = {"clearance", "citizenship", "no_sponsorship", "phd"}
+AVOID_VALUES = {"em-dashes", "semicolons", "colons"}
 
 
 def _check(path, key, value, default):
@@ -78,6 +79,10 @@ def load_config(path=CONFIG_PATH) -> dict:
     if bad:
         raise ValueError(f"config: {path}: 'skip_postings_that_require' has unknown "
                          f"{sorted(bad)}, allowed: {sorted(SKIP_VALUES)}")
+    bad = set(cfg["resume_style"]["avoid"]) - AVOID_VALUES
+    if bad:
+        raise ValueError(f"config: {path}: 'resume_style.avoid' has unknown "
+                         f"{sorted(bad)}, allowed: {sorted(AVOID_VALUES)}")
     return cfg
 
 
