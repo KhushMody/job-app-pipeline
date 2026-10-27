@@ -4,6 +4,65 @@ Automated pipeline for tailoring resumes to job descriptions, built on a
 structured "bullet bank" of my own experience (RAG-style retrieval +
 constrained generation, same pattern as NorthStar/BrewParts).
 
+## Getting started
+
+Needs Python 3.11+. Tested on a fresh clone (macOS, Python 3.13): install, test run, 114 tests pass.
+
+```bash
+git clone <repo-url> && cd job-app-pipeline
+python3 -m venv .venv
+./.venv/bin/pip install -r requirements.txt pytest
+
+cp .env.example .env                                    # then paste your ANTHROPIC_API_KEY
+cp data/profile.example.json data/profile.json          # your name, contact, education, skills
+cp data/bullet_bank.example.json data/bullet_bank.json  # your experience, see "The bullet bank" below
+
+./.venv/bin/python -m pytest -q                         # sanity check, no API calls
+./.venv/bin/python dashboard.py                         # open the URL it prints (http://127.0.0.1:5000)
+```
+
+**First run, one job (cheapest way to see it work):** in the dashboard, paste a job posting URL into
+the add-job box. It parses the posting, tailors a resume, and shows the result for review.
+
+**Daily run:** `./.venv/bin/python daily_run.py` scrapes new postings, scores them, and tailors up to
+`DAILY_CAP` (15) per run. Cost was about $0.005 per job for the author ($0.62 across 133 jobs, shown
+per job in the dashboard cost column). Yours will vary with the size of your bullet bank.
+
+**Optional extras**
+- `APIFY_API_KEY` in `.env`: only for pasting LinkedIn links. Other URLs and the scraper work without it.
+- LibreOffice (`soffice` on PATH): gives an exact one-page check on the rendered resume. Without it
+  the renderer falls back to a conservative estimate.
+
+### The bullet bank
+
+`data/bullet_bank.json` is the source of truth. Generation may only reword what is in it, and every
+number in a generated bullet is checked against it, so write each fact with a real, sourced metric.
+Each bullet has a tier: `anchor` (strongest, used first), `supporting`, or `reserve` (niche, used
+only on a strong match). Give each bullet two or three `resume_variants` with different emphasis.
+Start from `data/bullet_bank.example.json`.
+
+## Tailored to the author (change these for yourself)
+
+This project was built around one person's job search. These are the places that encode that, in
+the order you are most likely to need to change them:
+
+| What | Where | Author's setting |
+|---|---|---|
+| Your experience and skills | `data/profile.json`, `data/bullet_bank.json` (both gitignored) | The author's own. The fit gate and outreach messages read the skills and bullet titles from here. |
+| Target roles | `TITLE_KEYWORDS` in `src/scraper/scrape.py` | Software engineer, backend, AI/ML engineer, applied scientist |
+| Seniority | `SENIOR_KEYWORDS`, `INTERN_KEYWORDS`, `MAX_MIN_YEARS` in `src/scraper/scrape.py` | Entry-level only: drops senior/staff/lead titles and internships, and drops postings asking for more than 3 years |
+| Location | `NON_US_LOCATION_RE` in `src/scraper/scrape.py` | US-only |
+| Companies | `data/target_companies.json` | A short list of ~10 (Greenhouse, Lever, Ashby boards). Add yours; the `application_cap` field on OpenAI mirrors their real application limit. |
+| Work authorization | the `hard_blocker` rule in `RUBRIC` (`src/fit_gate/gate.py`), `CLEARANCE_CITIZENSHIP_RE` in `src/scraper/scrape.py`, `PHD_REQUIRED_RE` in `main.py` | Postings that require a clearance or citizenship, refuse visa sponsorship, or require a PhD are skipped. **If those do not apply to you, edit or remove these, or you will lose valid jobs.** |
+| Fit threshold | `FIT_MIN` in `src/fit_gate/gate.py` | 3 of 5. Calibrate against your own labels with `python -m src.fit_gate.calibrate sample` (see `docs/superpowers/specs/2026-10-24-fit-gate-design.md`). |
+| Daily volume | `DAILY_CAP` in `src/scraper/scrape.py` | 15 new jobs per run |
+| Resume writing style | `SYSTEM_PROMPT` in `src/generation/generator.py` | No em-dashes, semicolons, or colons in bullets; one page; before/after numbers may be re-expressed as an exact multiplier. Also has a rule for a special role named "Reserve roles (older / niche-fit, not continuous work history)", which only matters if your bank has a role with that exact name. |
+| Resume layout | `src/rendering/renderer.py` | One-page `.docx` in the author's section order and formatting |
+| Models and prices | `MODEL` constants in each stage, price table in `src/tracker/costs.py` | Sonnet for parse and generate, Haiku for the fit gate and outreach. If you change a model, add its price to `costs.py` or its cost shows as unknown. |
+
+Not hardcoded to the author: the scraper's ATS clients, the review gate, the tracker, and the
+dashboard.
+
 ## Pipeline stages
 
 ```
@@ -136,4 +195,3 @@ All stages below are built and have run end-to-end against real postings.
 - `docs/architecture.md` -- diagram and component table (update with every component change)
 - `docs/decisions.md` -- dated decisions and rejected alternatives
 - `docs/superpowers/specs/` and `docs/superpowers/plans/` -- design specs and implementation plans
-- First-time setup: copy `data/profile.example.json` to `data/profile.json` and `data/bullet_bank.example.json` to `data/bullet_bank.json`, then fill them in.
