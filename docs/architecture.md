@@ -31,6 +31,8 @@ flowchart LR
 | Component | Where | Job |
 |---|---|---|
 | Config | `src/config.py` | Loads `data/config.json` (optional, gitignored) over built-in defaults that match the author's settings. Unknown keys and wrong types raise an error naming the file and key. Read by the scraper, fit gate, generator and `main.py`. |
+| Setup command | `.claude/commands/setup.md` | Claude Code project command (`/setup`). Interviews a new user in plain language and writes their own `data/profile.json`, `data/bullet_bank.json`, `data/config.json` and `data/target_companies.json`, then runs the checker and, with permission, one real job. The bullet bank is written only after the user confirms every number. Never asks for the API key in chat, edits source files or changes git. Mac and Linux only. |
+| Setup checker | `src/setup_check.py` | `python -m src.setup_check [--companies]`. Validates `.env` and the `data/*.json` files and prints `[ok]`, `[warn]` or `[FIX]` lines in plain language; exits 0 only when there is no `[FIX]`. `--companies` also contacts each company's job board once (the only network use). No model calls, no fees. |
 | Scraper | `src/scraper/` | Fetch postings from ATS boards and the Simplify feed, apply regex filters, dedup, cap at `daily_cap` (15 by default) per run. No model calls, no fees. |
 | Fit gate | `src/fit_gate/` | One Haiku call per scraped posting: score 1 to 5 against a compact candidate summary. Below `fit_min` (3 by default) the job becomes `low_fit` and stops. Any gate failure lets the job through and records `fit_result = 'gate_error'`. |
 | JD parser | `src/jd_parser/` | Posting text to structured JSON. |

@@ -6,6 +6,28 @@ constrained generation, same pattern as NorthStar/BrewParts).
 
 ## Getting started
 
+**Fastest way: run `/setup`.** You need two things: Claude Code (the command-line tool from Anthropic; see
+https://claude.com/claude-code for install steps) and an Anthropic API key (from console.anthropic.com).
+Clone the repo, open a terminal in the folder, start Claude Code with `claude`, and type `/setup`. It
+asks you questions in plain language and does the rest:
+
+- checks the install
+- builds your profile and bullet bank from your resume, and asks you to confirm every number
+- asks about the jobs you want and your work-authorization situation
+- finds the job boards for your target companies
+- runs a health check on your files
+- optionally runs one real job end to end
+
+It never asks for your API key in chat (you paste it into `.env` yourself), never edits the code, and never
+runs git. It supports Mac and Linux (on Windows, use WSL, the Linux terminal built into Windows). Expect
+roughly 30 to 45 minutes, mostly spent confirming resume numbers (an estimate, not measured). It is safe to
+stop and run `/setup` again; it picks up where it left off.
+
+The manual steps below remain as the fallback. You can run `./.venv/bin/python -m src.setup_check` at any
+time to see what is missing.
+
+**Manual steps**
+
 Needs Python 3.11+. Tested on a fresh clone (macOS, Python 3.13): install, then the test suite passes.
 
 ```bash
