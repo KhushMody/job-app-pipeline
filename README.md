@@ -6,7 +6,7 @@ constrained generation, same pattern as NorthStar/BrewParts).
 
 ## Getting started
 
-Needs Python 3.11+. Tested on a fresh clone (macOS, Python 3.13): install, test run, 114 tests pass.
+Needs Python 3.11+. Tested on a fresh clone (macOS, Python 3.13): install, then the test suite passes.
 
 ```bash
 git clone <repo-url> && cd job-app-pipeline
@@ -67,7 +67,11 @@ likely to need to change them:
 Matching has a ceiling: keyword lists match whole words (so "lead" does not match "leader"), and the
 work-authorization rules in the scraper use fixed phrasing.
 
-Not hardcoded to the author: the scraper's ATS clients, the review gate, the tracker, and the
+Still fixed in the scraper code, not in the config:
+- Postings that tell new grads not to apply are always dropped (`NEW_GRAD_EXCLUDED_RE` in `src/scraper/scrape.py`).
+- The SimplifyJobs feed is the New-Grad-Positions list, limited to the Software and Software Engineering categories (`src/scraper/simplify_client.py`), so it returns nothing for roles outside software. If you target mid-level or non-software roles, leave Simplify out or edit those two places.
+
+Not hardcoded to the author: the scraper's ATS clients (Greenhouse, Lever, Ashby), the review gate, the tracker, and the
 dashboard.
 
 ## Pipeline stages

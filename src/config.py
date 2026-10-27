@@ -16,7 +16,7 @@ import json
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CONFIG_PATH = os.path.join(HERE, "..", "data", "config.json")
+CONFIG_PATH = os.path.normpath(os.path.join(HERE, "..", "data", "config.json"))
 
 DEFAULTS = {
     "roles": ["software engineer", "swe", "backend engineer", "back-end engineer",
@@ -53,9 +53,11 @@ def load_config(path=CONFIG_PATH) -> dict:
     cfg = copy.deepcopy(DEFAULTS)
     if not os.path.exists(path):
         return cfg
-    with open(path) as f:
+    with open(path, encoding="utf-8-sig") as f:  # utf-8-sig: Windows Notepad adds a BOM
         try:
             user = json.load(f)
+        except UnicodeDecodeError:
+            raise ValueError(f"config: {path} is not saved as UTF-8 text. Re-save it as UTF-8.") from None
         except json.JSONDecodeError as e:
             raise ValueError(f"config: {path} is not valid JSON ({e}). "
                              "Check for a missing or extra comma or quote.") from None
@@ -75,6 +77,12 @@ def load_config(path=CONFIG_PATH) -> dict:
             raise ValueError(f"config: {path}: unknown key 'resume_style.{key}'")
         _check(path, f"resume_style.{key}", value, DEFAULTS["resume_style"][key])
         cfg["resume_style"][key] = value
+    for key, low, high in (("fit_min", 1, 5), ("daily_cap", 1, None), ("max_years_required", 0, None)):
+        if cfg[key] < low or (high and cfg[key] > high):
+            want = f"{low} to {high}" if high else f"at least {low}"
+            raise ValueError(f"config: {path}: {key!r} should be {want}, got {cfg[key]!r}")
+    if not any(r.strip() for r in cfg["roles"]):
+        raise ValueError(f"config: {path}: 'roles' needs at least one non-blank role, got {cfg['roles']!r}")
     bad = set(cfg["skip_postings_that_require"]) - SKIP_VALUES
     if bad:
         raise ValueError(f"config: {path}: 'skip_postings_that_require' has unknown "

@@ -95,3 +95,33 @@ def test_load_config_returns_a_copy(tmp_path):
 def test_unknown_avoid_value_is_an_error(tmp_path):
     with pytest.raises(ValueError, match=r"resume_style.avoid.*unknown.*hyphens"):
         load_config(_write(tmp_path, {"resume_style": {"avoid": ["colons", "hyphens"]}}))
+
+
+def test_default_path_is_clean():
+    from src.config import CONFIG_PATH
+    assert ".." not in CONFIG_PATH
+
+
+def test_bom_is_tolerated(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_bytes(b"\xef\xbb\xbf" + json.dumps({"daily_cap": 5}).encode())
+    assert load_config(str(path))["daily_cap"] == 5
+
+
+def test_non_utf8_file_is_an_error(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_bytes('{"roles": ["caf\xe9"]}'.encode("utf-16"))
+    with pytest.raises(ValueError, match="not saved as UTF-8"):
+        load_config(str(path))
+
+
+@pytest.mark.parametrize("key,value", [("fit_min", 0), ("fit_min", 6), ("daily_cap", 0),
+                                       ("max_years_required", -1), ("roles", []), ("roles", ["", "  "])])
+def test_out_of_range_values_raise(tmp_path, key, value):
+    with pytest.raises(ValueError, match=rf"config: .*{key}"):
+        load_config(_write(tmp_path, {key: value}))
+
+
+def test_range_edges_are_allowed(tmp_path):
+    load_config(_write(tmp_path, {"fit_min": 1, "daily_cap": 1, "max_years_required": 0, "exclude_title_words": []}))
+    load_config(_write(tmp_path, {"fit_min": 5}))

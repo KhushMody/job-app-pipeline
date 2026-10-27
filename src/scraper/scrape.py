@@ -136,11 +136,11 @@ def _slugify(company: str, title: str, source_id: str) -> str:
 
 
 def is_relevant(job: dict) -> bool:
-    """Junior-friendly SWE/backend/AI role: title matches, not senior-coded,
-    not an internship, no unambiguous citizenship/clearance requirement, not
-    explicitly steering new grads away, no stated years-of-experience minimum
-    above MAX_MIN_YEARS, and US-based (or a US option, for multi-region
-    postings)."""
+    """Applies the configured filters: title matches a target role, has no
+    excluded word, no unambiguous citizenship/clearance requirement (if
+    configured), not explicitly steering new grads away, no stated
+    years-of-experience minimum above MAX_MIN_YEARS, and US-based (or a US
+    option, for multi-region postings) when US-only is on."""
     title, text = job["title"], job["raw_text"]
     if not TITLE_KEYWORDS.search(title) or SENIOR_KEYWORDS.search(title) or INTERN_KEYWORDS.search(title):
         return False
