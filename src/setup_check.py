@@ -25,18 +25,25 @@ PROFILE_PLACEHOLDERS = {
     "name": "Your Name", "email": "you@example.com", "phone": "(555) 555-0100",
     "location": "City, ST",
 }
-MAKE_COPY = "Copy it from {0}.example.json and fill it in."
+COMPANY_EXAMPLE = '{"name": "Stripe", "ats": "greenhouse", "token": "stripe"}'
 
 
 def _blank(value) -> bool:
     return not isinstance(value, str) or not value.strip()
 
 
+def _plural(n, one, many):
+    return f"{n} {one if n == 1 else many}"
+
+
 def _load_json(root, rel):
     """(data, results). data is None when the file cannot be used."""
     path = os.path.join(root, rel)
     if not os.path.exists(path):
-        return None, [(FIX, f"{rel} is missing. " + MAKE_COPY.format(rel[:-5]))]
+        if rel.endswith("target_companies.json"):  # no example file ships for this one
+            return None, [(FIX, f"{rel} is missing. Create it as a JSON list with one entry per company, "
+                                f"for example [{COMPANY_EXAMPLE}]")]
+        return None, [(FIX, f"{rel} is missing. Copy it from {rel[:-5]}.example.json and fill it in.")]
     try:
         with open(path, encoding="utf-8-sig") as f:
             return json.load(f), []
@@ -52,13 +59,20 @@ def check_env(root=ROOT) -> list:
     if not os.path.exists(path):
         return [(FIX, ".env is missing. Copy .env.example to .env and put your Anthropic key after ANTHROPIC_API_KEY=")]
     values = {}
-    with open(path, encoding="utf-8-sig") as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            key, _, value = line.partition("=")
-            values[key.strip()] = value.strip().strip("\"'").strip()
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            lines = f.read().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return [(FIX, ".env could not be read (it may not be plain text, or it is a folder). "
+                      "Delete it and re-create it from .env.example.")]
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        key = key[7:].strip() if key.startswith("export ") else key
+        values[key] = value.strip().strip("\"'").strip()
     out = []
     if values.get("ANTHROPIC_API_KEY"):
         out.append((OK, "ANTHROPIC_API_KEY is set"))
@@ -84,13 +98,21 @@ def check_profile(root=ROOT) -> list:
         if _blank(p.get(key)):
             out.append((WARN, f"data/profile.json: '{key}' is blank, so it will be left off your resume."))
     skills = p.get("skills")
-    if not isinstance(skills, dict) or not skills or not all(
-            isinstance(v, list) and v and all(isinstance(i, str) for i in v) for v in skills.values()):
+    if not isinstance(skills, dict) or not all(
+            isinstance(v, list) and all(isinstance(i, str) for i in v) for v in skills.values()):
         out.append((FIX, "data/profile.json: 'skills' should be groups with a list of skills each, "
-                         'for example "Languages": ["Python", "SQL"]. Every group needs at least one skill.'))
+                         'for example "Languages": ["Python", "SQL"].'))
+    elif not any(skills.values()):
+        out.append((WARN, "data/profile.json: 'skills' has no skills listed, so the resume will have nothing "
+                          "in its Technical Skills section."))
+    if "links" in p and not isinstance(p["links"], dict):
+        out.append((FIX, 'data/profile.json: \'links\' should look like {"linkedin": "linkedin.com/in/you"}.'))
     edu = p.get("education")
     if not isinstance(edu, list) or not edu:
         out.append((WARN, "data/profile.json: 'education' is empty, so your resume will have no Education section."))
+    elif not all(isinstance(e, dict) for e in edu):
+        out.append((FIX, "data/profile.json: each 'education' entry should be an object starting with {, "
+                         'with "school", "degree", "dates" and "location".'))
     for key, placeholder in PROFILE_PLACEHOLDERS.items():
         if p.get(key) == placeholder:
             out.append((FIX, f"data/profile.json: '{key}' still says {placeholder!r}. Replace it with your own."))
@@ -120,8 +142,14 @@ def _check_entry(label, b, seen, out, need_stack=False):
                          "Use anchor, supporting or reserve."))
     if _blank(b.get("title")):
         out.append((FIX, f"data/bullet_bank.json: {name} has no 'title'. Add a short label."))
-    if not isinstance(b.get("tags"), list):
+    tags = b.get("tags")
+    if not isinstance(tags, list):
         out.append((FIX, f"data/bullet_bank.json: {name} needs 'tags', a list like [\"python\"]. An empty list is fine."))
+    else:
+        for t in tags:
+            if not isinstance(t, str):
+                out.append((FIX, f"data/bullet_bank.json: {name} has a tag {t!r} that is not text. "
+                                 "Each tag should be in quotes, like \"python\"."))
     if need_stack and _blank(b.get("stack")):
         out.append((FIX, f"data/bullet_bank.json: project {name} has no 'stack'. List its tools, for example \"Python, FastAPI\"."))
     v = b.get("resume_variants")
@@ -156,8 +184,11 @@ def check_bank(root=ROOT) -> list:
             out.append((WARN, f"data/bullet_bank.json: {label} has no 'dates', so none show on the resume."))
         if r.get("company") == "Example Co":
             out.append((FIX, "data/bullet_bank.json: company still says 'Example Co'. Replace it with yours."))
-        if not isinstance(r.get("bullets"), list) or not r["bullets"]:
-            out.append((FIX, f"data/bullet_bank.json: {label} needs at least one bullet."))
+        if isinstance(r.get("bullets"), list) and not r["bullets"]:
+            out.append((WARN, f"data/bullet_bank.json: {label} has no bullets, so the resume will have nothing for it."))
+            continue
+        if not isinstance(r.get("bullets"), list):
+            out.append((FIX, f"data/bullet_bank.json: {label} needs 'bullets', a list with at least one bullet."))
             continue
         for j, b in enumerate(r["bullets"], 1):
             if isinstance(b, dict):
@@ -175,13 +206,13 @@ def check_bank(root=ROOT) -> list:
     if isinstance(meta, dict) and meta.get("owner") == "Your Name":
         out.append((FIX, "data/bullet_bank.json: meta 'owner' still says 'Your Name'. Put your name there."))
     if len(bullets) < 3:
-        out.append((WARN, f"data/bullet_bank.json has only {len(bullets)} bullets and projects in total. "
+        out.append((WARN, f"data/bullet_bank.json has only {_plural(len(bullets), 'bullet or project', 'bullets and projects')} in total. "
                           "Three or more gives the tailoring step more to choose from."))
     if bullets and not any(b.get("tier") == "anchor" for b in bullets):
         out.append((WARN, "data/bullet_bank.json has no 'anchor' bullet. Mark your strongest one as anchor "
                           "so it is kept when space is tight."))
     if len(out) == start:
-        out.append((OK, f"data/bullet_bank.json looks complete ({len(bullets)} bullets and projects)"))
+        out.append((OK, f"data/bullet_bank.json looks complete ({_plural(len(bullets), 'bullet or project', 'bullets and projects')})"))
     return out
 
 
@@ -236,7 +267,7 @@ def check_companies(root=ROOT, fetch=False) -> list:
         if ok:
             good.append(c)
     if len(out) == start:
-        out.append((OK, f"{rel} has {len(entries)} companies"))
+        out.append((OK, f"{rel} has {_plural(len(entries), 'company', 'companies')}"))
     if fetch:
         from src.scraper import ats_clients
         for c in good:
