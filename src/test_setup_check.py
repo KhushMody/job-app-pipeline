@@ -86,6 +86,43 @@ def test_env_comments_and_quotes(tmp_path):
                  ("ok", "APIFY_API_KEY not set (optional, only for LinkedIn links)")]
 
 
+def test_env_directory_does_not_traceback(tmp_path):
+    (tmp_path / ".env").mkdir()
+    r = sc.check_env(tmp_path)
+    assert r[0][0] == "FIX" and ".env.example" in r[0][1] and "could not be read" in r[0][1]
+
+
+def test_env_non_utf8_does_not_traceback(tmp_path):
+    (tmp_path / ".env").write_bytes(b"ANTHROPIC_API_KEY=\xff\xfe\x80\n")
+    r = sc.check_env(tmp_path)
+    assert r[0][0] == "FIX" and "could not be read" in r[0][1]
+
+
+def test_env_export_prefix(tmp_path):
+    (tmp_path / ".env").write_text(f"export ANTHROPIC_API_KEY={FAKE_KEY}\n")
+    assert sc.check_env(tmp_path)[0] == ("ok", "ANTHROPIC_API_KEY is set")
+
+
+@pytest.mark.parametrize("body", ["ANTHROPIC_API_KEY= # paste key\n", "ANTHROPIC_API_KEY=\r\n"])
+def test_env_inline_comment_or_crlf_is_blank(tmp_path, body):
+    (tmp_path / ".env").write_text(body)
+    assert sc.check_env(tmp_path)[0][0] == "FIX"
+
+
+@pytest.mark.parametrize("raw", [
+    f"ANTHROPIC_API_KEY={FAKE_KEY}\r\nAPIFY_API_KEY=\r\n".encode(),
+    b"\xef\xbb\xbfANTHROPIC_API_KEY=abc\n",
+    b"ANTHROPIC_API_KEY = abc\n",
+    b"ANTHROPIC_API_KEY=ab=c==\n",
+    b'ANTHROPIC_API_KEY="abc #def"\n',
+    b"ANTHROPIC_API_KEY=abc#def\n",
+    b"ANTHROPIC_API_KEY=abc # my key\n",
+])
+def test_env_formats_that_count_as_set(tmp_path, raw):
+    (tmp_path / ".env").write_bytes(raw)
+    assert sc.check_env(tmp_path)[0] == ("ok", "ANTHROPIC_API_KEY is set")
+
+
 # profile
 
 def test_profile_ok(root):
@@ -114,6 +151,42 @@ def test_profile_missing_phone_is_only_warning(root):
     del p["phone"]
     put(root, "profile", p)
     assert levels(sc.check_profile(root)) == ["warn"]
+
+
+def test_profile_education_entry_must_be_object(root):
+    p = good_profile()
+    p["education"] = ["State U"]
+    put(root, "profile", p)
+    r = sc.check_profile(root)
+    assert [lv for lv, m in r if "education" in m] == ["FIX"]
+
+
+def test_profile_links_must_be_object(root):
+    p = good_profile()
+    p["links"] = ["linkedin.com/in/x"]
+    put(root, "profile", p)
+    r = sc.check_profile(root)
+    assert [lv for lv, m in r if "'links'" in m] == ["FIX"]
+
+
+@pytest.mark.parametrize("skills", [{}, {"Languages": []}])
+def test_profile_empty_skills_is_warning(root, skills):
+    p = good_profile()
+    p["skills"] = skills
+    put(root, "profile", p)
+    r = sc.check_profile(root)
+    assert levels(r) == ["warn"] and "nothing" in r[0][1]
+
+
+@pytest.mark.parametrize("skills", ["Python", None])
+def test_profile_skills_wrong_type_or_missing_is_fix(root, skills):
+    p = good_profile()
+    p["skills"] = skills
+    put(root, "profile", p)
+    assert levels(sc.check_profile(root)) == ["FIX"]
+    del p["skills"]
+    put(root, "profile", p)
+    assert levels(sc.check_profile(root)) == ["FIX"]
 
 
 # bank
@@ -190,6 +263,38 @@ def test_bank_warnings_do_not_fail(root, capsys):
     assert sc.main([], root) == 0
 
 
+def test_bank_non_string_tag_is_fix(root):
+    b = good_bank()
+    b["roles"][0]["bullets"][0]["tags"] = ["ok", 5]
+    b["projects"][0]["tags"] = [None]
+    put(root, "bullet_bank", b)
+    r = sc.check_bank(root)
+    assert [lv for lv, m in r if "a1" in m and "tag" in m] == ["FIX"]
+    assert [lv for lv, m in r if "p1" in m and "tag" in m] == ["FIX"]
+
+
+def test_bank_role_with_no_bullets_is_warning(root):
+    b = good_bank()
+    b["roles"].append({"role": "Intern", "company": "Old Co", "dates": "2020", "bullets": []})
+    put(root, "bullet_bank", b)
+    r = sc.check_bank(root)
+    assert levels(r) == ["warn"] and "nothing" in r[0][1]
+
+
+def test_bank_role_without_bullets_key_is_fix(root):
+    b = good_bank()
+    b["roles"].append({"role": "Intern", "company": "Old Co", "dates": "2020"})
+    put(root, "bullet_bank", b)
+    r = sc.check_bank(root)
+    assert [lv for lv, m in r if "needs 'bullets'" in m] == ["FIX"]
+    assert levels(r) == ["FIX"]
+
+
+def test_config_directory_does_not_traceback(root):
+    (root / "data" / "config.json").mkdir()
+    assert levels(sc.check_config(root)) == ["FIX"]
+
+
 # config
 
 def test_config_absent_ok(root):
@@ -202,13 +307,9 @@ def test_config_valid(root):
 
 
 def test_config_typo_message_verbatim(root):
-    from src.config import load_config
     put(root, "config", {"daily_capp": 5})
-    path = str(root / "data" / "config.json")
-    with pytest.raises(ValueError) as e:
-        load_config(path)
-    assert sc.check_config(root) == [("FIX", str(e.value))]
-    assert "daily_capp" in str(e.value)
+    r = sc.check_config(root)
+    assert levels(r) == ["FIX"] and "daily_capp" in r[0][1]
 
 
 # companies
@@ -222,7 +323,7 @@ def test_companies_bad_json_missing_empty(root):
     put(root, "target_companies", "[")
     assert "line 1" in text(sc.check_companies(root))
     put(root, "target_companies", {})
-    assert "must be a JSON list" in text(sc.check_companies(root))
+    assert "list inside square brackets" in text(sc.check_companies(root))
     put(root, "target_companies", [])
     r = sc.check_companies(root)
     assert levels(r) == ["FIX", "warn"] and "dashboard" in r[1][1]
@@ -257,7 +358,8 @@ def test_companies_fetch_found_zero_and_raises(root, monkeypatch):
 
     monkeypatch.setattr(ats_clients, "fetch_company_jobs", fake)
     r = sc.check_companies(root, fetch=True)[-3:]
-    assert r == [("ok", "Ok: 3 postings"), ("ok", "Zero: 0 postings"),
+    assert r == [("ok", "Ok: 3 postings"),
+                 ("warn", "Zero: 0 postings: the company may have none open, or the token may be wrong"),
                  ("FIX", "Boom: board not found or unreachable, check the ats and token")]
     assert calls == ["Ok", "Zero", "Boom"]
 
@@ -266,6 +368,37 @@ def test_main_companies_flag(root, monkeypatch, capsys):
     monkeypatch.setattr(ats_clients, "fetch_company_jobs", lambda c: (_ for _ in ()).throw(OSError()))
     assert sc.main(["--companies"], root) == 1
     assert "Acme: board not found" in capsys.readouterr().out
+
+
+def test_missing_files_point_only_at_shipped_files(root):
+    for f in ("profile", "bullet_bank", "target_companies"):
+        (root / "data" / f"{f}.json").unlink()
+    companies = text(sc.check_companies(root))
+    assert "example.json" not in companies
+    assert '{"name": "Stripe", "ats": "greenhouse", "token": "stripe"}' in companies
+    assert "data/profile.example.json" in text(sc.check_profile(root))
+    assert "data/bullet_bank.example.json" in text(sc.check_bank(root))
+    for shipped in ("data/profile.example.json", "data/bullet_bank.example.json", ".env.example"):
+        assert os.path.exists(os.path.join(sc.ROOT, shipped))
+    assert ".env.example" in text(sc.check_env(root / "nope"))
+
+
+def test_singular_grammar(root):
+    assert "has 1 company" in text(sc.check_companies(root))
+    b = good_bank()
+    b["roles"][0]["bullets"] = [_bullet("a1")]
+    b["projects"] = []
+    put(root, "bullet_bank", b)
+    assert "only 1 bullet or project in total" in text(sc.check_bank(root))
+
+
+def test_wording_avoids_programmer_jargon(root):
+    b = good_bank()
+    b["roles"] = ["x"]
+    put(root, "bullet_bank", b)
+    put(root, "target_companies", {})
+    msg = text(sc.check_bank(root)) + text(sc.check_companies(root))
+    assert "single { ... } block" in msg and "square brackets [ ]" in msg and "starting with" not in msg
 
 
 # the shipped examples are placeholders by design
@@ -280,108 +413,3 @@ def test_real_examples_fail_placeholder_checks(tmp_path):
         assert needle in prof
     for needle in ("example_001", "example_proj_001", "Example Co", "Your Name"):
         assert needle in bank
-
-
-# review fixes
-
-def test_missing_files_point_only_at_shipped_files(root):
-    for f in ("profile", "bullet_bank", "target_companies"):
-        (root / "data" / f"{f}.json").unlink()
-    for r in (sc.check_profile(root), sc.check_bank(root), sc.check_companies(root)):
-        assert r[0][0] == "FIX"
-    assert "target_companies.example" not in text(sc.check_companies(root))
-    assert '{"name": "Stripe", "ats": "greenhouse", "token": "stripe"}' in text(sc.check_companies(root))
-    for name in ("profile", "bullet_bank"):
-        assert f"data/{name}.example.json" in text(getattr(sc, "check_" + ("profile" if name == "profile" else "bank"))(root))
-        assert os.path.exists(os.path.join(DATA, f"{name}.example.json"))
-    assert os.path.exists(os.path.join(sc.ROOT, ".env.example"))
-    assert ".env.example" in text(sc.check_env(root / "nope"))
-
-
-def test_env_directory_does_not_traceback(tmp_path):
-    (tmp_path / ".env").mkdir()
-    r = sc.check_env(tmp_path)
-    assert r[0][0] == "FIX" and ".env.example" in r[0][1] and "could not be read" in r[0][1]
-
-
-def test_env_non_utf8_does_not_traceback(tmp_path):
-    (tmp_path / ".env").write_bytes(b"ANTHROPIC_API_KEY=\xff\xfe\x80\n")
-    r = sc.check_env(tmp_path)
-    assert r[0][0] == "FIX" and "could not be read" in r[0][1]
-
-
-def test_env_export_prefix(tmp_path):
-    (tmp_path / ".env").write_text(f"export ANTHROPIC_API_KEY={FAKE_KEY}\n")
-    assert sc.check_env(tmp_path)[0] == ("ok", "ANTHROPIC_API_KEY is set")
-
-
-def test_bank_non_string_tag_is_fix(root):
-    b = good_bank()
-    b["roles"][0]["bullets"][0]["tags"] = ["ok", 5]
-    b["projects"][0]["tags"] = [None]
-    put(root, "bullet_bank", b)
-    r = sc.check_bank(root)
-    assert [lv for lv, m in r if "a1" in m and "tag" in m] == ["FIX"]
-    assert [lv for lv, m in r if "p1" in m and "tag" in m] == ["FIX"]
-
-
-def test_profile_education_entry_must_be_object(root):
-    p = good_profile()
-    p["education"] = ["State U"]
-    put(root, "profile", p)
-    r = sc.check_profile(root)
-    assert [lv for lv, m in r if "education" in m] == ["FIX"]
-
-
-def test_profile_links_must_be_object(root):
-    p = good_profile()
-    p["links"] = ["linkedin.com/in/x"]
-    put(root, "profile", p)
-    r = sc.check_profile(root)
-    assert [lv for lv, m in r if "'links'" in m] == ["FIX"]
-
-
-@pytest.mark.parametrize("skills", [{}, {"Languages": []}])
-def test_profile_empty_skills_is_warning(root, skills):
-    p = good_profile()
-    p["skills"] = skills
-    put(root, "profile", p)
-    r = sc.check_profile(root)
-    assert levels(r) == ["warn"] and "nothing" in r[0][1]
-
-
-@pytest.mark.parametrize("skills", ["Python", None])
-def test_profile_skills_wrong_type_or_missing_is_fix(root, skills):
-    p = good_profile()
-    p["skills"] = skills
-    put(root, "profile", p)
-    assert levels(sc.check_profile(root)) == ["FIX"]
-    del p["skills"]
-    put(root, "profile", p)
-    assert levels(sc.check_profile(root)) == ["FIX"]
-
-
-def test_bank_role_with_no_bullets_is_warning(root):
-    b = good_bank()
-    b["roles"].append({"role": "Intern", "company": "Old Co", "dates": "2020", "bullets": []})
-    put(root, "bullet_bank", b)
-    r = sc.check_bank(root)
-    assert levels(r) == ["warn"] and "nothing" in r[0][1]
-
-
-def test_singular_grammar(root):
-    assert "has 1 company" in text(sc.check_companies(root))
-    b = good_bank()
-    b["roles"][0]["bullets"] = [_bullet("a1")]
-    b["projects"] = []
-    put(root, "bullet_bank", b)
-    assert "only 1 bullet or project in total" in text(sc.check_bank(root))
-
-
-def test_bank_role_without_bullets_key_is_fix(root):
-    b = good_bank()
-    b["roles"].append({"role": "Intern", "company": "Old Co", "dates": "2020"})
-    put(root, "bullet_bank", b)
-    r = sc.check_bank(root)
-    assert [lv for lv, m in r if "needs 'bullets'" in m] == ["FIX"]
-    assert levels(r) == ["FIX"]

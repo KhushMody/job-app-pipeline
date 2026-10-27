@@ -13,6 +13,7 @@ Run: python -m src.setup_check [--companies]
 
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -36,14 +37,12 @@ def _plural(n, one, many):
     return f"{n} {one if n == 1 else many}"
 
 
-def _load_json(root, rel):
+def _load_json(root, rel, missing_hint=None):
     """(data, results). data is None when the file cannot be used."""
     path = os.path.join(root, rel)
     if not os.path.exists(path):
-        if rel.endswith("target_companies.json"):  # no example file ships for this one
-            return None, [(FIX, f"{rel} is missing. Create it as a JSON list with one entry per company, "
-                                f"for example [{COMPANY_EXAMPLE}]")]
-        return None, [(FIX, f"{rel} is missing. Copy it from {rel[:-5]}.example.json and fill it in.")]
+        hint = missing_hint or f"Copy it from {rel[:-5]}.example.json and fill it in."
+        return None, [(FIX, f"{rel} is missing. {hint}")]
     try:
         with open(path, encoding="utf-8-sig") as f:
             return json.load(f), []
@@ -52,6 +51,15 @@ def _load_json(root, rel):
     except json.JSONDecodeError as e:
         return None, [(FIX, f"{rel} is not valid JSON: {e.msg} on line {e.lineno}. "
                             "Check for a missing or extra comma or quote near that line.")]
+
+
+def _env_value(raw: str) -> str:
+    """Value as python-dotenv reads it, except text after an unquoted ' #' (or a
+    leading #) counts as a comment, so 'KEY= # paste key' is blank."""
+    raw = raw.strip()
+    if raw[:1] in ("'", '"'):
+        return raw[1:].split(raw[0])[0]
+    return "" if raw.startswith("#") else re.split(r"\s+#", raw)[0].strip()
 
 
 def check_env(root=ROOT) -> list:
@@ -72,7 +80,7 @@ def check_env(root=ROOT) -> list:
         key, _, value = line.partition("=")
         key = key.strip()
         key = key[7:].strip() if key.startswith("export ") else key
-        values[key] = value.strip().strip("\"'").strip()
+        values[key] = _env_value(value)
     out = []
     if values.get("ANTHROPIC_API_KEY"):
         out.append((OK, "ANTHROPIC_API_KEY is set"))
@@ -89,7 +97,7 @@ def check_profile(root=ROOT) -> list:
     if p is None:
         return out
     if not isinstance(p, dict):
-        return [(FIX, "data/profile.json must be a JSON object starting with {")]
+        return [(FIX, "data/profile.json must be a single { ... } block")]
     start = len(out)
     for key in ("name", "email"):  # the resume header; skills is read by the fit gate
         if _blank(p.get(key)):
@@ -111,7 +119,7 @@ def check_profile(root=ROOT) -> list:
     if not isinstance(edu, list) or not edu:
         out.append((WARN, "data/profile.json: 'education' is empty, so your resume will have no Education section."))
     elif not all(isinstance(e, dict) for e in edu):
-        out.append((FIX, "data/profile.json: each 'education' entry should be an object starting with {, "
+        out.append((FIX, "data/profile.json: each 'education' entry should be a single { ... } block, "
                          'with "school", "degree", "dates" and "location".'))
     for key, placeholder in PROFILE_PLACEHOLDERS.items():
         if p.get(key) == placeholder:
@@ -144,7 +152,7 @@ def _check_entry(label, b, seen, out, need_stack=False):
         out.append((FIX, f"data/bullet_bank.json: {name} has no 'title'. Add a short label."))
     tags = b.get("tags")
     if not isinstance(tags, list):
-        out.append((FIX, f"data/bullet_bank.json: {name} needs 'tags', a list like [\"python\"]. An empty list is fine."))
+        out.append((FIX, f"data/bullet_bank.json: {name} needs 'tags', a list of words in square brackets, for example [\"python\"]. An empty list is fine."))
     else:
         for t in tags:
             if not isinstance(t, str):
@@ -162,7 +170,7 @@ def check_bank(root=ROOT) -> list:
     if bank is None:
         return out
     if not isinstance(bank, dict):
-        return [(FIX, "data/bullet_bank.json must be a JSON object starting with {")]
+        return [(FIX, "data/bullet_bank.json must be a single { ... } block")]
     start, seen = len(out), set()
     roles, projects = bank.get("roles"), bank.get("projects")
     if not isinstance(roles, list) or not roles:
@@ -174,7 +182,7 @@ def check_bank(root=ROOT) -> list:
     bullets = []
     for i, r in enumerate(roles, 1):
         if not isinstance(r, dict):
-            out.append((FIX, f"data/bullet_bank.json: role number {i} should be an object starting with {{"))
+            out.append((FIX, f"data/bullet_bank.json: role number {i} should be a single {{ ... }} block"))
             continue
         label = f"role {r.get('role') or i}"
         for key in ("role", "company"):
@@ -195,13 +203,13 @@ def check_bank(root=ROOT) -> list:
                 _check_entry(f"bullet {j} of {label}", b, seen, out)
                 bullets.append(b)
             else:
-                out.append((FIX, f"data/bullet_bank.json: bullet {j} of {label} should be an object starting with {{"))
+                out.append((FIX, f"data/bullet_bank.json: bullet {j} of {label} should be a single {{ ... }} block"))
     for j, p in enumerate(projects, 1):
         if isinstance(p, dict):
             _check_entry(f"project {j}", p, seen, out, need_stack=True)
             bullets.append(p)
         else:
-            out.append((FIX, f"data/bullet_bank.json: project {j} should be an object starting with {{"))
+            out.append((FIX, f"data/bullet_bank.json: project {j} should be a single {{ ... }} block"))
     meta = bank.get("meta")
     if isinstance(meta, dict) and meta.get("owner") == "Your Name":
         out.append((FIX, "data/bullet_bank.json: meta 'owner' still says 'Your Name'. Put your name there."))
@@ -225,23 +233,27 @@ def check_config(root=ROOT) -> list:
         load_config(path)
     except ValueError as e:
         return [(FIX, str(e))]
+    except OSError:
+        return [(FIX, "data/config.json could not be read. Delete it, or re-create it from data/config.example.json.")]
     return [(OK, "data/config.json loads and every setting is valid")]
 
 
 def check_companies(root=ROOT, fetch=False) -> list:
     rel = "data/target_companies.json"
-    entries, out = _load_json(root, rel)
+    entries, out = _load_json(
+        root, rel, "Create it as a list inside square brackets [ ], one entry per company, "
+                   f"for example [{COMPANY_EXAMPLE}]")
     if entries is None:
         return out
     if not isinstance(entries, list):
-        return [(FIX, f"{rel} must be a JSON list starting with [")]
+        return [(FIX, f"{rel} must be a list inside square brackets [ ]")]
     if not entries:
         return [(FIX, f"{rel} is empty, so there is nothing to scrape. Add at least one company."),
                 (WARN, "You can also skip scraping and paste job links into the dashboard instead.")]
     start, names, good = len(out), set(), []
     for i, c in enumerate(entries, 1):
         if not isinstance(c, dict):
-            out.append((FIX, f"{rel}: entry {i} should be an object starting with {{"))
+            out.append((FIX, f"{rel}: entry {i} should be a single {{ ... }} block"))
             continue
         label = c.get("name") if not _blank(c.get("name")) else f"entry {i}"
         ok = True
@@ -272,7 +284,9 @@ def check_companies(root=ROOT, fetch=False) -> list:
         from src.scraper import ats_clients
         for c in good:
             try:
-                out.append((OK, f"{c['name']}: {len(ats_clients.fetch_company_jobs(c))} postings"))
+                n = len(ats_clients.fetch_company_jobs(c))
+                out.append((OK, f"{c['name']}: {n} postings") if n else
+                           (WARN, f"{c['name']}: 0 postings: the company may have none open, or the token may be wrong"))
             except Exception:
                 out.append((FIX, f"{c['name']}: board not found or unreachable, check the ats and token"))
     return out
