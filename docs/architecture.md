@@ -6,7 +6,7 @@ Update this file in the same change that adds or moves a component.
 flowchart LR
   ATS[ATS boards<br/>Greenhouse, Lever, Ashby] --> scrape
   Simplify[SimplifyJobs feed] --> scrape
-  daily[daily_run.py] --> scrape[scrape.py<br/>filter, dedup, cap 15]
+  daily[daily_run.py] --> scrape[scrape.py<br/>filter, dedup, daily cap]
   scrape --> raw[raw_jds/ + seen_jobs.json]
   daily --> gate[fit_gate<br/>Haiku on raw text]
   bank[bullet_bank.json<br/>profile.json] --> gate
@@ -30,8 +30,9 @@ flowchart LR
 
 | Component | Where | Job |
 |---|---|---|
-| Scraper | `src/scraper/` | Fetch postings from ATS boards and the Simplify feed, apply regex filters, dedup, cap at `DAILY_CAP` (15) per run. No model calls, no fees. |
-| Fit gate | `src/fit_gate/` | One Haiku call per scraped posting: score 1 to 5 against a compact candidate summary. Below `FIT_MIN` (3) the job becomes `low_fit` and stops. Any gate failure lets the job through and records `fit_result = 'gate_error'`. |
+| Config | `src/config.py` | Loads `data/config.json` (optional, gitignored) over built-in defaults that match the author's settings. Unknown keys and wrong types raise an error naming the file and key. Read by the scraper, fit gate, generator and `main.py`. |
+| Scraper | `src/scraper/` | Fetch postings from ATS boards and the Simplify feed, apply regex filters, dedup, cap at `daily_cap` (15 by default) per run. No model calls, no fees. |
+| Fit gate | `src/fit_gate/` | One Haiku call per scraped posting: score 1 to 5 against a compact candidate summary. Below `fit_min` (3 by default) the job becomes `low_fit` and stops. Any gate failure lets the job through and records `fit_result = 'gate_error'`. |
 | JD parser | `src/jd_parser/` | Posting text to structured JSON. |
 | Generator | `src/generation/` | Select and tailor bullets from the bullet bank, with a numbers-based fabrication check. |
 | Review gate | `src/generation/review.py` | Human or auto approval; nothing skips it. |

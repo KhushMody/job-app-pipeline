@@ -16,6 +16,8 @@ python3 -m venv .venv
 cp .env.example .env                                    # then paste your ANTHROPIC_API_KEY
 cp data/profile.example.json data/profile.json          # your name, contact, education, skills
 cp data/bullet_bank.example.json data/bullet_bank.json  # your experience, see "The bullet bank" below
+cp data/config.example.json data/config.json            # optional: defaults are the author's settings, edit to taste;
+                                                        # typos give an error naming the file and key
 
 ./.venv/bin/python -m pytest -q                         # sanity check, no API calls
 ./.venv/bin/python dashboard.py                         # open the URL it prints (http://127.0.0.1:5000)
@@ -25,7 +27,7 @@ cp data/bullet_bank.example.json data/bullet_bank.json  # your experience, see "
 the add-job box. It parses the posting, tailors a resume, and shows the result for review.
 
 **Daily run:** `./.venv/bin/python daily_run.py` scrapes new postings, scores them, and tailors up to
-`DAILY_CAP` (15) per run. Cost was about $0.005 per job for the author ($0.62 across 133 jobs, shown
+`daily_cap` (15 by default) per run. Cost was about $0.005 per job for the author ($0.62 across 133 jobs, shown
 per job in the dashboard cost column). Yours will vary with the size of your bullet bank.
 
 **Optional extras**
@@ -43,22 +45,27 @@ Start from `data/bullet_bank.example.json`.
 
 ## Tailored to the author (change these for yourself)
 
-This project was built around one person's job search. These are the places that encode that, in
-the order you are most likely to need to change them:
+This project was built around one person's job search. Most of the author's settings live in
+`data/config.json` (optional, gitignored; start from `data/config.example.json`). Without that file
+you get the author's settings. These are the places that encode them, in the order you are most
+likely to need to change them:
 
 | What | Where | Author's setting |
 |---|---|---|
 | Your experience and skills | `data/profile.json`, `data/bullet_bank.json` (both gitignored) | The author's own. The fit gate and outreach messages read the skills and bullet titles from here. |
-| Target roles | `TITLE_KEYWORDS` in `src/scraper/scrape.py` | Software engineer, backend, AI/ML engineer, applied scientist |
-| Seniority | `SENIOR_KEYWORDS`, `INTERN_KEYWORDS`, `MAX_MIN_YEARS` in `src/scraper/scrape.py` | Entry-level only: drops senior/staff/lead titles and internships, and drops postings asking for more than 3 years |
-| Location | `NON_US_LOCATION_RE` in `src/scraper/scrape.py` | US-only |
+| Target roles | `roles` in `data/config.json` | Software engineer, backend, AI/ML engineer, applied scientist |
+| Seniority | `exclude_title_words`, `max_years_required` in `data/config.json` | Entry-level only: drops senior/staff/lead titles and internships, and drops postings asking for more than 3 years |
+| Location | `us_only` in `data/config.json` | US-only |
 | Companies | `data/target_companies.json` | A short list of ~10 (Greenhouse, Lever, Ashby boards). Add yours; the `application_cap` field on OpenAI mirrors their real application limit. |
-| Work authorization | the `hard_blocker` rule in `RUBRIC` (`src/fit_gate/gate.py`), `CLEARANCE_CITIZENSHIP_RE` in `src/scraper/scrape.py`, `PHD_REQUIRED_RE` in `main.py` | Postings that require a clearance or citizenship, refuse visa sponsorship, or require a PhD are skipped. **If those do not apply to you, edit or remove these, or you will lose valid jobs.** |
-| Fit threshold | `FIT_MIN` in `src/fit_gate/gate.py` | 3 of 5. Calibrate against your own labels with `python -m src.fit_gate.calibrate sample` (see `docs/superpowers/specs/2026-10-24-fit-gate-design.md`). |
-| Daily volume | `DAILY_CAP` in `src/scraper/scrape.py` | 15 new jobs per run |
-| Resume writing style | `SYSTEM_PROMPT` in `src/generation/generator.py` | No em-dashes, semicolons, or colons in bullets; one page; before/after numbers may be re-expressed as an exact multiplier. Also has a rule for a special role named "Reserve roles (older / niche-fit, not continuous work history)", which only matters if your bank has a role with that exact name. |
+| Work authorization | `skip_postings_that_require` in `data/config.json` (any of `clearance`, `citizenship`, `no_sponsorship`, `phd`) | Postings that require a clearance or citizenship, refuse visa sponsorship, or require a PhD are skipped. **If those do not apply to you, remove them from the list, or you will lose valid jobs.** |
+| Fit threshold | `fit_min` in `data/config.json` | 3 of 5. Calibrate against your own labels with `python -m src.fit_gate.calibrate sample` (see `docs/superpowers/specs/2026-10-24-fit-gate-design.md`). |
+| Daily volume | `daily_cap` in `data/config.json` | 15 new jobs per run |
+| Resume writing style | `resume_style.avoid` in `data/config.json` (punctuation to avoid); the rest of `SYSTEM_PROMPT` in `src/generation/generator.py` | No em-dashes, semicolons, or colons in bullets; one page; before/after numbers may be re-expressed as an exact multiplier. Also has a rule for a special role named "Reserve roles (older / niche-fit, not continuous work history)", which only matters if your bank has a role with that exact name. |
 | Resume layout | `src/rendering/renderer.py` | One-page `.docx` in the author's section order and formatting |
 | Models and prices | `MODEL` constants in each stage, price table in `src/tracker/costs.py` | Sonnet for parse and generate, Haiku for the fit gate and outreach. If you change a model, add its price to `costs.py` or its cost shows as unknown. |
+
+Matching has a ceiling: keyword lists match whole words (so "lead" does not match "leader"), and the
+work-authorization rules in the scraper use fixed phrasing.
 
 Not hardcoded to the author: the scraper's ATS clients, the review gate, the tracker, and the
 dashboard.
@@ -117,7 +124,7 @@ All stages below are built and have run end-to-end against real postings.
       resume download, notes, and a per-job requirement-coverage page
 - [x] `daily_run.py` -- daily entry point: scrape all sources -> tailor each new
       posting -> update tracker; meant to run via cron
-- [x] `src/fit_gate/` -- cheap Haiku fit score before generation; `DAILY_CAP` is 15
+- [x] `src/fit_gate/` -- cheap Haiku fit score before generation; `daily_cap` in `data/config.json` is 15 by default
 - [x] `src/outreach/` -- dashboard "Find contact" button: one Haiku call with web search finds a
       recruiter or hiring-team contact and drafts a message of at most 200 characters to copy
       (never sent; names are checked against the search results)

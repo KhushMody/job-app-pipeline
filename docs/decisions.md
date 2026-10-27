@@ -2,6 +2,12 @@
 
 One entry per decision, newest first: what, why, what we rejected.
 
+## 2026-10-26: Per-user settings in `data/config.json`
+- **Decision:** Search settings (roles, title exclusions, years limit, US-only, work-authorization skips, fit threshold, daily cap, resume punctuation style) moved from Python constants into an optional, gitignored `data/config.json`, loaded once by `src/config.py`. Missing file or keys fall back to defaults.
+- **Why:** Several people will tailor this tool and some are not programmers, so it should be a data file edit. Typos must be errors, not silent no-ops, so unknown keys and wrong types raise an error naming the file and key. Defaults reproduce the author's behavior, and the fit-gate rubric and generator system prompt are byte-identical to before at default config (snapshot tests hold the hashes), so prompt caching and gate calibration are unaffected.
+- **Rejected:** A setup wizard (more code than a documented example file, and goes stale); putting prompts in config (prompt wording stays in code, only the rules it names are configurable).
+- **Limits:** Keyword lists match whole words; the scraper's work-authorization phrasing is fixed.
+
 ## 2026-10-25: Cost shown per job, computed at page load from list prices
 - **Decision:** The dashboard's Cost column sums `llm_usage` rows per job and prices them with a table in `src/tracker/costs.py`. A job with no usage rows shows a dash, not $0.
 - **Why:** Per-job cost was invisible, and the usage log already records tokens and searches. Computing at read time means a corrected price fixes history, with no stored cost to migrate.
