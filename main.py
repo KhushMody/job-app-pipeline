@@ -10,6 +10,7 @@ import json
 import re
 import sys
 
+from src.config import CONFIG
 from src.generation.generator import generate_and_save
 from src.generation.review import review_and_save
 from src.jd_parser.parser import parse_and_save
@@ -20,11 +21,19 @@ from src.rendering.renderer import render_resume
 # dropping non-requirement prose (EEO boilerplate, "may be required
 # depending on program", etc.), so a bare keyword match here is high
 # precision in a way it wouldn't be against raw text.
-CLEARANCE_CITIZENSHIP_RE = re.compile(r"citizen|clearance", re.IGNORECASE)
+_NEVER = r"(?!)"  # matches nothing, for a rule that is not configured
+
+
+def _build_res(skip):
+    words = [w for rule, w in (("citizenship", "citizen"), ("clearance", "clearance")) if rule in skip]
+    return (re.compile("|".join(words) or _NEVER, re.IGNORECASE),
+            re.compile(r"ph\.?d" if "phd" in skip else _NEVER, re.IGNORECASE))
+
+
 # ponytail: bare "ph.?d" match, not "or equivalent experience" aware -- a JD
 # that explicitly allows equivalent experience in place of a PhD still gets
 # rejected here. Upgrade if that costs a real job you'd have qualified for.
-PHD_REQUIRED_RE = re.compile(r"ph\.?d", re.IGNORECASE)
+CLEARANCE_CITIZENSHIP_RE, PHD_REQUIRED_RE = _build_res(CONFIG["skip_postings_that_require"])
 
 
 class NotApplicableError(Exception):

@@ -25,6 +25,7 @@ import re
 
 from anthropic import Anthropic
 from dotenv import load_dotenv
+from src.config import CONFIG
 from src.tracker.db import log_response_usage
 
 load_dotenv()
@@ -34,7 +35,7 @@ MODEL = "claude-sonnet-5"
 HERE = os.path.dirname(os.path.abspath(__file__))
 BANK_PATH = os.path.join(HERE, "..", "..", "data", "bullet_bank.json")
 
-SYSTEM_PROMPT = """You tailor resume bullets to a specific job description.
+_SYSTEM_PROMPT = """You tailor resume bullets to a specific job description.
 
 You will be given a candidate's full bullet bank (grouped by role/project, each
 bullet with a tier of anchor/supporting/reserve) and a structured job description.
@@ -81,9 +82,7 @@ Select and tailor bullets for this JD:
   append an explanatory clause about why the bullet is relevant (e.g. "-- a
   pattern applicable to X" or "-- demonstrating Y"); the reader draws that
   connection themselves. Reword in place, don't add a tail.
-- House style: do NOT use em-dashes, semicolons, or colons anywhere in
-  tailored_text. Rewrite as separate sentences or join with a comma/"and"
-  instead of reaching for that punctuation.
+@@HOUSE_STYLE@@
 
 Also check requirement coverage: for each string in required_skills, note
 whether ANY bullet in the bank (selected or not) substantively addresses it --
@@ -112,6 +111,22 @@ Output ONLY a single valid JSON object, no preamble, no markdown fences:
   ]
 }
 """
+
+
+AVOID = CONFIG["resume_style"]["avoid"]
+
+
+def _build_system_prompt(avoid) -> str:
+    """Fill the House style bullet from resume_style.avoid; no marks, no bullet."""
+    if not avoid:
+        return _SYSTEM_PROMPT.replace("\n@@HOUSE_STYLE@@", "")
+    names = avoid[0] if len(avoid) == 1 else " or ".join(avoid) if len(avoid) == 2 else ", ".join(avoid[:-1]) + ", or " + avoid[-1]
+    return _SYSTEM_PROMPT.replace("@@HOUSE_STYLE@@", f"""- House style: do NOT use {names} anywhere in
+  tailored_text. Rewrite as separate sentences or join with a comma/"and"
+  instead of reaching for that punctuation.""")
+
+
+SYSTEM_PROMPT = _build_system_prompt(AVOID)
 
 
 def load_bank(bank_path: str = BANK_PATH) -> dict:
@@ -160,7 +175,6 @@ def _source_variants_by_id(bank: dict) -> dict:
 NUMBER_RE = re.compile(r"\d[\d,.%x]*")
 
 _DASH_RE = re.compile(r"\s*(?:--|[–—])\s*")
-_SEMI_COLON_RE = re.compile(r"\s*[;:]\s*")
 
 
 def _declutter_punctuation(text: str) -> str:
@@ -169,9 +183,13 @@ def _declutter_punctuation(text: str) -> str:
     system prompt already forbids these, but a rare stylistic constraint is
     exactly the kind of instruction an LLM occasionally ignores, so collapse
     any that slip through to a comma rather than relying on the prompt alone.
+    Only the marks in resume_style.avoid are touched.
     """
-    text = _DASH_RE.sub(", ", text)
-    text = _SEMI_COLON_RE.sub(", ", text)
+    marks = ";" * ("semicolons" in AVOID) + ":" * ("colons" in AVOID)
+    if "em-dashes" in AVOID:
+        text = _DASH_RE.sub(", ", text)
+    if marks:
+        text = re.sub(rf"\s*[{marks}]\s*", ", ", text)
     text = re.sub(r",\s*,", ",", text)
     return re.sub(r"\s+,", ",", text).strip(" ,")
 
