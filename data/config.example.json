@@ -1,0 +1,43 @@
+{
+  "roles": [
+    "software engineer",
+    "swe",
+    "backend engineer",
+    "back-end engineer",
+    "ai engineer",
+    "ml engineer",
+    "machine learning engineer",
+    "applied scientist"
+  ],
+  "exclude_title_words": [
+    "senior",
+    "sr",
+    "staff",
+    "principal",
+    "lead",
+    "manager",
+    "director",
+    "architect",
+    "intern",
+    "internship",
+    "co-op",
+    "coop"
+  ],
+  "max_years_required": 3,
+  "us_only": true,
+  "skip_postings_that_require": [
+    "clearance",
+    "citizenship",
+    "no_sponsorship",
+    "phd"
+  ],
+  "daily_cap": 15,
+  "fit_min": 3,
+  "resume_style": {
+    "avoid": [
+      "em-dashes",
+      "semicolons",
+      "colons"
+    ]
+  }
+}
