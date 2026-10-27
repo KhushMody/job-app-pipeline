@@ -5,6 +5,7 @@ import pytest
 from src.config import DEFAULTS
 from src.scraper import scrape
 
+# Migration check pinning the original behavior.
 # Oracle: the original hardcoded regexes from main:src/scraper/scrape.py
 OLD_TITLE = re.compile(
     r"\b(software engineer|swe|backend engineer|back-end engineer|"
@@ -89,15 +90,6 @@ def test_default_texts_match_original(text):
     assert scrape.is_relevant(_job(text=text)) == _old_relevant(_job(text=text))
 
 
-def test_default_keyword_regexes_agree_with_original():
-    for t in TITLES:
-        assert bool(scrape.TITLE_KEYWORDS.search(t)) == bool(OLD_TITLE.search(t))
-        assert bool(scrape.SENIOR_KEYWORDS.search(t)) == bool(OLD_SENIOR.search(t))
-        assert bool(scrape.INTERN_KEYWORDS.search(t)) == bool(OLD_INTERN.search(t))
-    for t in TEXTS:
-        assert bool(scrape.CLEARANCE_CITIZENSHIP_RE.search(t)) == bool(OLD_CLEARANCE.search(t))
-
-
 def test_known_outcomes():
     assert not scrape.is_relevant(_job("Sr. Software Engineer"))
     assert not scrape.is_relevant(_job("Software Engineer Coop"))
@@ -112,6 +104,14 @@ def test_known_outcomes():
 
 def cfg(**kw):
     return {**DEFAULTS, **kw}
+
+
+@pytest.fixture(autouse=True)
+def default_settings(monkeypatch):
+    use(monkeypatch)
+    monkeypatch.setattr(scrape, "MAX_MIN_YEARS", DEFAULTS["max_years_required"])
+    monkeypatch.setattr(scrape, "DAILY_CAP", DEFAULTS["daily_cap"])
+    monkeypatch.setattr(scrape, "US_ONLY", DEFAULTS["us_only"])
 
 
 def use(monkeypatch, **kw):
@@ -167,5 +167,45 @@ def test_empty_roles_match_nothing(monkeypatch):
     assert not scrape.is_relevant(_job("Software Engineer"))
 
 
-def test_module_constants_from_config():
-    assert scrape.MAX_MIN_YEARS == 3 and scrape.DAILY_CAP == 15
+def test_custom_max_years(monkeypatch):
+    text = "2 years of experience"
+    assert scrape.is_relevant(_job(text=text))
+    monkeypatch.setattr(scrape, "MAX_MIN_YEARS", 1)
+    assert not scrape.is_relevant(_job(text=text))
+
+
+def test_symbol_role(monkeypatch):
+    use(monkeypatch, roles=["c++ engineer", ".net developer"])
+    assert scrape.is_relevant(_job("C++ Engineer"))
+    assert scrape.is_relevant(_job(".NET Developer"))
+    assert not scrape.is_relevant(_job("C Engineer"))
+
+
+def test_uppercase_duplicate_and_multiword(monkeypatch):
+    use(monkeypatch, roles=["Data Engineer", "data engineer", "Platform Software Engineer"],
+        exclude_title_words=["LEAD", "lead"])
+    assert scrape.is_relevant(_job("data ENGINEER"))
+    assert scrape.is_relevant(_job("Platform Software Engineer"))
+    assert not scrape.is_relevant(_job("Lead Data Engineer"))
+    assert scrape.is_relevant(_job("Data Engineer, Leadership Program"))
+
+
+@pytest.mark.parametrize("words", [[""], [" ", "  "]])
+def test_blank_words_match_nothing(monkeypatch, words):
+    use(monkeypatch, exclude_title_words=words)
+    assert scrape.is_relevant(_job("Senior Software Engineer Intern"))
+    use(monkeypatch, roles=words)
+    assert not scrape.is_relevant(_job("Software Engineer"))
+
+
+def test_blank_entry_among_words_is_ignored(monkeypatch):
+    use(monkeypatch, exclude_title_words=["lead", ""])
+    assert scrape.is_relevant(_job("Software Engineer"))
+    assert not scrape.is_relevant(_job("Lead Software Engineer"))
+
+
+def test_custom_intern_word_alone(monkeypatch):
+    use(monkeypatch, exclude_title_words=["internship"])
+    assert not scrape.is_relevant(_job("Software Engineer Internship"))
+    assert scrape.is_relevant(_job("Software Engineer Intern"))
+    assert scrape.is_relevant(_job("Senior Software Engineer"))

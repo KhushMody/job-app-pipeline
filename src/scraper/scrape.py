@@ -7,8 +7,8 @@ Output: new job postings' JD text written to data/raw_jds/<slug>.txt, ready
         posting is never re-fetched or re-tailored on a later run.
 
 Pulls from each company's public ATS job-board API via ats_clients.py,
-filters to SWE/backend/AI-shaped titles that don't read as senior, and caps
-how many new jobs get written per run (default 15) -- each one turns into an
+filters to the configured roles (title keywords) that don't read as senior, and caps
+how many new jobs get written per run (daily_cap in data/config.json, default 15) -- each one turns into an
 LLM call downstream, so an unbounded scrape would quietly burn tokens on a
 daily cron.
 """
@@ -36,7 +36,6 @@ DAILY_CAP = CONFIG["daily_cap"]
 # count) keeps that balance stable if daily_cap changes later.
 SIMPLIFY_SHARE = 0.5
 
-INTERN_WORDS = {"intern", "internship", "co-op", "coop"}
 # ponytail: deliberately conservative (only the clearest unambiguous
 # phrasing) -- a false negative here just falls through to the stricter,
 # higher-precision check in main.py (against the JD parser's own
@@ -46,17 +45,22 @@ INTERN_WORDS = {"intern", "internship", "co-op", "coop"}
 # ("race, color, ... citizenship, marital status...") and conditional
 # phrasing ("clearance eligibility may be required depending on program")
 # that isn't actually a hard requirement -- both seen in real scraped JDs.
-# Each CLEARANCE_CITIZENSHIP_RE alternative belongs to one skip_postings_that_require rule.
+# Alternatives are keyed by the skip_postings_that_require rule that enables them.
 _SKIP_PATTERNS = {
     "citizenship": r"must be (?:a |an )?(?:u\.?s\.?|united states) citizen"
                    r"|applicants?[^.]{0,40}must be[^.]{0,20}citizens?",
     "clearance": r"clearance level:?\s*(?:ts/sci|top secret|secret|confidential|public trust)",
 }
+# Intern words get their own regex because simplify_client.py filters on
+# SENIOR_KEYWORDS only; any other word a user adds is treated as seniority.
+INTERN_WORDS = {"intern", "internship", "co-op", "coop"}
 
 
 def _keyword_re(words):
-    # (?!) never matches, so an empty list rejects nothing instead of everything
-    return re.compile(r"\b(?:" + "|".join(map(re.escape, words)) + r")\b" if words else r"(?!)",
+    words = [w.strip() for w in words if w.strip()]
+    # (?!) never matches, so no words rejects nothing instead of everything;
+    # (?<!\w)/(?!\w) instead of \b so words like "c++" or ".net" can match
+    return re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, words)) + r")(?!\w)" if words else r"(?!)",
                       re.IGNORECASE)
 
 
@@ -65,13 +69,15 @@ def _build_filters(cfg):
     exclude = cfg["exclude_title_words"]
     skip = "|".join(p for rule, p in _SKIP_PATTERNS.items() if rule in cfg["skip_postings_that_require"])
     return (_keyword_re(cfg["roles"]),
-            _keyword_re([w for w in exclude if w.lower() not in INTERN_WORDS]),
-            _keyword_re([w for w in exclude if w.lower() in INTERN_WORDS]),
+            _keyword_re([w for w in exclude if w.strip().lower() not in INTERN_WORDS]),
+            _keyword_re([w for w in exclude if w.strip().lower() in INTERN_WORDS]),
             re.compile(skip or r"(?!)", re.IGNORECASE))
 
 
 # ponytail: regex heuristics, not a real seniority classifier -- upgrade to
-# an LLM seniority check on raw_text if these let too much through.
+# an LLM seniority check on raw_text if these let too much through. Exact
+# whole-word match only: "lead" does not match "leader" or "leadership", and
+# multi-word entries need single spaces.
 TITLE_KEYWORDS, SENIOR_KEYWORDS, INTERN_KEYWORDS, CLEARANCE_CITIZENSHIP_RE = _build_filters(CONFIG)
 
 # Many companies post one experienced-hire req covering a wide band (e.g.
