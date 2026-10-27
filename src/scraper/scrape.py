@@ -19,6 +19,7 @@ import re
 from datetime import datetime, timedelta
 from itertools import zip_longest
 
+from src.config import CONFIG
 from src.scraper.ats_clients import fetch_company_jobs
 from src.scraper.simplify_client import fetch_simplify_jobs
 from src.tracker.db import applied_count_since
@@ -28,31 +29,57 @@ COMPANIES_PATH = os.path.join(HERE, "..", "..", "data", "target_companies.json")
 SEEN_PATH = os.path.join(HERE, "..", "..", "data", "seen_jobs.json")
 RAW_JD_DIR = os.path.join(HERE, "..", "..", "data", "raw_jds")
 
-DAILY_CAP = 15
+DAILY_CAP = CONFIG["daily_cap"]
 
 # Simplify is one feed standing in for ~20k companies vs. ~10 named ones in
 # target_companies.json -- capping it as a share of daily_cap (not a fixed
 # count) keeps that balance stable if daily_cap changes later.
 SIMPLIFY_SHARE = 0.5
 
+INTERN_WORDS = {"intern", "internship", "co-op", "coop"}
+# ponytail: deliberately conservative (only the clearest unambiguous
+# phrasing) -- a false negative here just falls through to the stricter,
+# higher-precision check in main.py (against the JD parser's own
+# required_skills, after an LLM call), but a false positive here would
+# silently drop a real job before ever looking at it. Does NOT bare-match
+# "citizen" or "clearance" alone, since those also show up in EEO boilerplate
+# ("race, color, ... citizenship, marital status...") and conditional
+# phrasing ("clearance eligibility may be required depending on program")
+# that isn't actually a hard requirement -- both seen in real scraped JDs.
+# Each CLEARANCE_CITIZENSHIP_RE alternative belongs to one skip_postings_that_require rule.
+_SKIP_PATTERNS = {
+    "citizenship": r"must be (?:a |an )?(?:u\.?s\.?|united states) citizen"
+                   r"|applicants?[^.]{0,40}must be[^.]{0,20}citizens?",
+    "clearance": r"clearance level:?\s*(?:ts/sci|top secret|secret|confidential|public trust)",
+}
+
+
+def _keyword_re(words):
+    # (?!) never matches, so an empty list rejects nothing instead of everything
+    return re.compile(r"\b(?:" + "|".join(map(re.escape, words)) + r")\b" if words else r"(?!)",
+                      re.IGNORECASE)
+
+
+def _build_filters(cfg):
+    """(title, senior, intern, clearance/citizenship) regexes for a config dict."""
+    exclude = cfg["exclude_title_words"]
+    skip = "|".join(p for rule, p in _SKIP_PATTERNS.items() if rule in cfg["skip_postings_that_require"])
+    return (_keyword_re(cfg["roles"]),
+            _keyword_re([w for w in exclude if w.lower() not in INTERN_WORDS]),
+            _keyword_re([w for w in exclude if w.lower() in INTERN_WORDS]),
+            re.compile(skip or r"(?!)", re.IGNORECASE))
+
+
 # ponytail: regex heuristics, not a real seniority classifier -- upgrade to
 # an LLM seniority check on raw_text if these let too much through.
-TITLE_KEYWORDS = re.compile(
-    r"\b(software engineer|swe|backend engineer|back-end engineer|"
-    r"ai engineer|ml engineer|machine learning engineer|applied scientist)\b",
-    re.IGNORECASE,
-)
-SENIOR_KEYWORDS = re.compile(
-    r"\b(senior|sr\.?|staff|principal|lead|manager|director|architect)\b",
-    re.IGNORECASE,
-)
-INTERN_KEYWORDS = re.compile(r"\b(intern|internship|co-?op)\b", re.IGNORECASE)
+TITLE_KEYWORDS, SENIOR_KEYWORDS, INTERN_KEYWORDS, CLEARANCE_CITIZENSHIP_RE = _build_filters(CONFIG)
+
 # Many companies post one experienced-hire req covering a wide band (e.g.
 # "2-12+ years") and explicitly steer new grads elsewhere in a boilerplate
 # note -- that note is a clearer entry-level signal than the number range.
 NEW_GRAD_EXCLUDED_RE = re.compile(r"new grad[^.]{0,100}(?:do not apply|not eligible)", re.IGNORECASE)
 MIN_YEARS_RE = re.compile(r"(\d{1,2})\+?\s*(?:-\s*\d{1,2}\+?\s*)?years?\s+of\s+(?:industry\s+|professional\s+)?(?:software\s+engineering\s+|work\s+)?experience", re.IGNORECASE)
-MAX_MIN_YEARS = 3  # reject if the stated minimum requirement exceeds this
+MAX_MIN_YEARS = CONFIG["max_years_required"]  # reject if the stated minimum requirement exceeds this
 
 # US-only: reject a listing only when its location string names a country/city
 # clearly outside the US and gives no US option -- a multi-region posting
@@ -78,28 +105,15 @@ NON_US_LOCATION_RE = re.compile(
     re.IGNORECASE,
 )
 
+US_ONLY = CONFIG["us_only"]
+
 
 def is_us_location(location: str) -> bool:
+    if not US_ONLY:
+        return True
     if US_STATE_RE.search(location) or US_PHRASE_RE.search(location):
         return True
     return not NON_US_LOCATION_RE.search(location)
-
-
-# ponytail: deliberately conservative (only the clearest unambiguous
-# phrasing) -- a false negative here just falls through to the stricter,
-# higher-precision check in main.py (against the JD parser's own
-# required_skills, after an LLM call), but a false positive here would
-# silently drop a real job before ever looking at it. Does NOT bare-match
-# "citizen" or "clearance" alone, since those also show up in EEO boilerplate
-# ("race, color, ... citizenship, marital status...") and conditional
-# phrasing ("clearance eligibility may be required depending on program")
-# that isn't actually a hard requirement -- both seen in real scraped JDs.
-CLEARANCE_CITIZENSHIP_RE = re.compile(
-    r"must be (?:a |an )?(?:u\.?s\.?|united states) citizen"
-    r"|applicants?[^.]{0,40}must be[^.]{0,20}citizens?"
-    r"|clearance level:?\s*(?:ts/sci|top secret|secret|confidential|public trust)",
-    re.IGNORECASE,
-)
 
 
 def _load_json(path: str, default):
