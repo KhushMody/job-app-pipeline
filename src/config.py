@@ -36,16 +36,16 @@ DEFAULTS = {
 SKIP_VALUES = {"clearance", "citizenship", "no_sponsorship", "phd"}
 
 
-def _check(key, value, default):
+def _check(path, key, value, default):
     """Raise ValueError unless value has the same type as default."""
     if isinstance(default, list):
-        ok = isinstance(value, list) and all(isinstance(v, str) for v in value)
+        ok, kind = isinstance(value, list) and all(isinstance(v, str) for v in value), "a list of text strings"
     elif isinstance(default, bool):
-        ok = isinstance(value, bool)
+        ok, kind = isinstance(value, bool), "true or false"
     else:
-        ok = isinstance(value, int) and not isinstance(value, bool)
+        ok, kind = isinstance(value, int) and not isinstance(value, bool), "a whole number"
     if not ok:
-        raise ValueError(f"config: {key!r} has the wrong type")
+        raise ValueError(f"config: {path}: {key!r} should be {kind}, got {value!r}")
 
 
 def load_config(path=CONFIG_PATH) -> dict:
@@ -53,23 +53,31 @@ def load_config(path=CONFIG_PATH) -> dict:
     if not os.path.exists(path):
         return cfg
     with open(path) as f:
-        user = json.load(f)
+        try:
+            user = json.load(f)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"config: {path} is not valid JSON ({e}). "
+                             "Check for a missing or extra comma or quote.") from None
+    if not isinstance(user, dict):
+        raise ValueError(f"config: {path} must be a JSON object starting with {{")
     style = user.pop("resume_style", {})
     if not isinstance(style, dict):
-        raise ValueError("config: 'resume_style' has the wrong type")
+        raise ValueError(f"config: {path}: 'resume_style' should be a JSON object "
+                         f"starting with {{, got {style!r}")
     for key, value in user.items():
         if key not in DEFAULTS:
-            raise ValueError(f"config: unknown key {key!r}")
-        _check(key, value, DEFAULTS[key])
+            raise ValueError(f"config: {path}: unknown key {key!r}")
+        _check(path, key, value, DEFAULTS[key])
         cfg[key] = value
     for key, value in style.items():
         if key not in DEFAULTS["resume_style"]:
-            raise ValueError(f"config: unknown resume_style key {key!r}")
-        _check(key, value, DEFAULTS["resume_style"][key])
+            raise ValueError(f"config: {path}: unknown key 'resume_style.{key}'")
+        _check(path, f"resume_style.{key}", value, DEFAULTS["resume_style"][key])
         cfg["resume_style"][key] = value
     bad = set(cfg["skip_postings_that_require"]) - SKIP_VALUES
     if bad:
-        raise ValueError(f"config: skip_postings_that_require has unknown {sorted(bad)}")
+        raise ValueError(f"config: {path}: 'skip_postings_that_require' has unknown "
+                         f"{sorted(bad)}, allowed: {sorted(SKIP_VALUES)}")
     return cfg
 
 
